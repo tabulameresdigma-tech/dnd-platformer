@@ -1,0 +1,64 @@
+import math
+import arcade
+
+
+class NatureCompanion(arcade.SpriteSolidColor):
+    def __init__(self, owner):
+        super().__init__(width=20, height=20, color=arcade.color.FOREST_GREEN)
+        self.owner = owner
+        self.center_x = owner.center_x - 30
+        self.center_y = owner.center_y - 30
+
+        self.speed = 4.6
+        self.damage = 12
+        self.attack_cooldown = 0.75
+        self.attack_timer = 0.0
+        self.aggro_range = 240  # Distancia máxima a la que sale a atacar enemigos
+
+    def _move_towards(self, target_x: float, target_y: float, stop_distance: float):
+        dx = target_x - self.center_x
+        dy = target_y - self.center_y
+        dist = math.hypot(dx, dy)
+
+        if dist > stop_distance:
+            self.center_x += (dx / dist) * self.speed
+            self.center_y += (dy / dist) * self.speed
+
+    def update_ai(self, delta_time: float, enemy_list: arcade.SpriteList) -> bool:
+        """
+        Actualiza movimiento y ataque cuerpo a cuerpo.
+        Devuelve True si derrotó a un enemigo en este frame.
+        """
+        if self.attack_timer > 0:
+            self.attack_timer -= delta_time
+
+        # Si el dueño cayó, el compañero se queda junto a él
+        if not self.owner.is_alive:
+            self._move_towards(self.owner.center_x, self.owner.center_y, stop_distance=35)
+            return False
+
+        # Buscar el enemigo más cercano al Mago de Naturaleza dentro del rango
+        target_enemy = None
+        min_dist = self.aggro_range
+        for enemy in enemy_list:
+            d = math.hypot(enemy.center_x - self.owner.center_x, enemy.center_y - self.owner.center_y)
+            if d < min_dist:
+                min_dist = d
+                target_enemy = enemy
+
+        if target_enemy:
+            # Perseguir al enemigo
+            self._move_towards(target_enemy.center_x, target_enemy.center_y, stop_distance=22)
+
+            # Ataque cuerpo a cuerpo si está en rango y sin cooldown
+            dist_to_enemy = math.hypot(target_enemy.center_x - self.center_x, target_enemy.center_y - self.center_y)
+            if dist_to_enemy <= 30 and self.attack_timer <= 0:
+                self.attack_timer = self.attack_cooldown
+                if target_enemy.apply_element_hit("naturaleza", self.damage):
+                    target_enemy.remove_from_sprite_lists()
+                    return True
+        else:
+            # Si no hay enemigos cerca, seguir al dueño
+            self._move_towards(self.owner.center_x, self.owner.center_y, stop_distance=42)
+
+        return False

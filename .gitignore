@@ -1,0 +1,19 @@
+# Entornos virtuales de Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Dependencias de Node / Electron (por si el proyecto es JS/TS)
+node_modules/
+dist/
+build/
+
+# Secretos y configuracion local
+.env
+.env.local
+
+# Archivos del sistema y editor
+.DS_Store
+Thumbs.db
+.vscode/
