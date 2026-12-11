@@ -1,6 +1,8 @@
 import math
+import random
 import arcade
 from PIL import Image, ImageDraw
+from src.config import SCREEN_WIDTH, SCREEN_HEIGHT
 
 _SPELL_TEX_CACHE: dict[tuple, arcade.Texture] = {}
 _SLASH_TEX: arcade.Texture | None = None
@@ -108,3 +110,114 @@ class MeleeSlash(arcade.Sprite):
             self.remove_from_sprite_lists()
         else:
             self.alpha = int(255 * (self.lifetime / self.max_lifetime))
+
+
+class LightningBeam:
+    """Rayo direccional perforante de alto voltaje del Mago de Rayo que atraviesa múltiples objetivos."""
+
+    def __init__(
+        self,
+        start_x: float,
+        start_y: float,
+        target_x: float,
+        target_y: float,
+        room,
+        damage: int,
+        width: float = 34.0,
+        max_length: float = 760.0,
+        duration: float = 0.30,
+    ):
+        self.start_x = start_x
+        self.start_y = start_y
+        self.damage = damage
+        self.width = width
+        self.duration = duration
+        self.timer = duration
+
+        dx = target_x - start_x
+        dy = target_y - start_y
+        dist = math.hypot(dx, dy)
+        if dist < 1e-4:
+            dx, dy, dist = 1.0, 0.0, 1.0
+        self.dir_x = dx / dist
+        self.dir_y = dy / dist
+
+        # Raycast contra los bordes de la sala y muros sólidos (atraviesa enemigos y tentáculos)
+        end_x, end_y = start_x, start_y
+        step = 12.0
+        traveled = 0.0
+        while traveled < max_length:
+            traveled += step
+            nx = start_x + self.dir_x * traveled
+            ny = start_y + self.dir_y * traveled
+            if nx < 24 or nx > SCREEN_WIDTH - 24 or ny < 24 or ny > SCREEN_HEIGHT - 24:
+                end_x, end_y = nx, ny
+                break
+            if room is not None and room._to_cell(nx, ny) in room.blocked_cells:
+                end_x, end_y = nx, ny
+                break
+            end_x, end_y = nx, ny
+
+        self.end_x = end_x
+        self.end_y = end_y
+        self.length = max(1.0, math.hypot(self.end_x - self.start_x, self.end_y - self.start_y))
+        self.bolt_points = self._build_jagged_points()
+        self.side_bolt_points = self._build_jagged_points(jitter=13.0)
+
+    def _build_jagged_points(self, jitter: float = 9.0) -> list[tuple[float, float]]:
+        segments = max(6, int(self.length // 28))
+        px = -self.dir_y
+        py = self.dir_x
+        pts = [(self.start_x, self.start_y)]
+        for i in range(1, segments):
+            t = i / segments
+            bx = self.start_x + (self.end_x - self.start_x) * t
+            by = self.start_y + (self.end_y - self.start_y) * t
+            off = random.uniform(-jitter, jitter)
+            pts.append((bx + px * off, by + py * off))
+        pts.append((self.end_x, self.end_y))
+        return pts
+
+    def hits_point(self, x: float, y: float, extra_radius: float = 20.0) -> bool:
+        """Devuelve True si el punto (enemigo/jefe/tentáculo) queda atravesado por el rayo."""
+        vx = self.end_x - self.start_x
+        vy = self.end_y - self.start_y
+        seg_len_sq = vx * vx + vy * vy
+        if seg_len_sq <= 1e-6:
+            return False
+        t = ((x - self.start_x) * vx + (y - self.start_y) * vy) / seg_len_sq
+        t = max(0.0, min(1.0, t))
+        proj_x = self.start_x + t * vx
+        proj_y = self.start_y + t * vy
+        return math.hypot(x - proj_x, y - proj_y) <= (self.width * 0.5 + extra_radius)
+
+    def update(self, delta_time: float) -> bool:
+        self.timer -= delta_time
+        if self.timer <= 0:
+            return False
+        # Re-generar chispa eléctrica cada frame para efecto vivo
+        self.bolt_points = self._build_jagged_points(jitter=8.0)
+        self.side_bolt_points = self._build_jagged_points(jitter=14.0)
+        return True
+
+    def draw(self):
+        ratio = max(0.0, self.timer / self.duration)
+        # Halo exterior cian
+        arcade.draw_line(
+            self.start_x,
+            self.start_y,
+            self.end_x,
+            self.end_y,
+            (80, 220, 255, int(130 * ratio)),
+            max(4, self.width * 0.85 * ratio),
+        )
+        # Arco secundario eléctrico
+        if len(self.side_bolt_points) >= 2:
+            arcade.draw_line_strip(self.side_bolt_points, (140, 240, 255, int(200 * ratio)), max(1.5, 3.0 * ratio))
+        # Rayo principal dorado brillante
+        if len(self.bolt_points) >= 2:
+            arcade.draw_line_strip(self.bolt_points, (255, 240, 80, int(255 * ratio)), max(2.5, 6.5 * ratio))
+            arcade.draw_line_strip(self.bolt_points, (255, 255, 255, int(245 * ratio)), max(1.5, 2.8 * ratio))
+        # Destello en origen e impacto final
+        arcade.draw_circle_filled(self.start_x, self.start_y, 16 * ratio, (255, 250, 180, int(210 * ratio)))
+        arcade.draw_circle_filled(self.end_x, self.end_y, 20 * ratio, (120, 235, 255, int(200 * ratio)))

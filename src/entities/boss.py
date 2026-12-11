@@ -9,6 +9,59 @@ from src.audio import audio
 _BOSS_ASSET_CACHE: dict[str, arcade.Texture] = {}
 
 
+def _get_shield_texture(wear_state: str) -> arcade.Texture:
+    """Genera textura de escudo rúnico protector con 3 niveles visuales de desgaste."""
+    key = f"boss_shield_{wear_state}"
+    if key in _BOSS_ASSET_CACHE:
+        return _BOSS_ASSET_CACHE[key]
+
+    w, h = 104, 34
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    if wear_state == "intact":
+        fill = (32, 138, 92, 235)
+        inner = (58, 196, 132, 225)
+        rim = (225, 200, 96, 255)
+        rune = (185, 255, 225, 255)
+    elif wear_state == "cracked":
+        fill = (128, 138, 46, 225)
+        inner = (176, 180, 62, 210)
+        rim = (218, 165, 68, 255)
+        rune = (255, 235, 135, 240)
+    else:  # critical
+        fill = (158, 62, 38, 220)
+        inner = (210, 92, 44, 205)
+        rim = (245, 118, 68, 255)
+        rune = (255, 205, 120, 240)
+
+    # Forma de escudo / barrera rúnica arqueada
+    d.rounded_rectangle((3, 5, w - 3, h - 3), radius=10, fill=fill, outline=rim, width=3)
+    d.rounded_rectangle((10, 9, w - 10, h - 7), radius=7, fill=inner, outline=rune, width=1)
+
+    # Emblema de escudo central
+    cx, cy = w // 2, h // 2 + 1
+    d.polygon(
+        [(cx, cy - 9), (cx + 10, cy - 4), (cx + 7, cy + 6), (cx, cy + 10), (cx - 7, cy + 6), (cx - 10, cy - 4)],
+        fill=rim,
+        outline=(28, 36, 32, 255),
+    )
+    d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=rune)
+
+    # Grietas progresivas al desgastarse
+    if wear_state in ("cracked", "critical"):
+        d.line([(20, 6), (26, 16), (22, 28)], fill=(32, 22, 24, 255), width=2)
+        d.line([(78, 6), (73, 18), (82, 28)], fill=(32, 22, 24, 255), width=2)
+    if wear_state == "critical":
+        d.line([(36, 6), (44, 18), (38, 30)], fill=(25, 15, 18, 255), width=2)
+        d.line([(64, 6), (58, 17), (66, 30)], fill=(25, 15, 18, 255), width=2)
+        d.line([(12, 18), (32, 20), (48, 14)], fill=(255, 170, 70, 220), width=1)
+
+    tex = arcade.Texture(name=key, image=img)
+    _BOSS_ASSET_CACHE[key] = tex
+    return tex
+
+
 def _get_tentacle_texture(can_cast: bool) -> arcade.Texture:
     key = "tentacle_caster" if can_cast else "tentacle_melee"
     if key in _BOSS_ASSET_CACHE:
@@ -17,24 +70,20 @@ def _get_tentacle_texture(can_cast: bool) -> arcade.Texture:
     img = Image.new("RGBA", (40, 56), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Sombra / grieta del piso
     d.ellipse((4, 42, 36, 54), fill=(18, 12, 28, 220), outline=(90, 60, 140, 200), width=1)
 
     body = (94, 52, 168, 255) if can_cast else (38, 118, 210, 255)
     highlight = (176, 110, 245, 255) if can_cast else (110, 195, 255, 255)
     outline = (22, 18, 34, 255)
 
-    # Cuerpo curvado del tentáculo
     d.polygon(
         [(11, 48), (9, 30), (15, 14), (22, 6), (28, 12), (25, 28), (29, 48)],
         fill=body,
         outline=outline,
     )
-    # Ventosas / runas brillantes
     d.ellipse((15, 34, 21, 40), fill=highlight)
     d.ellipse((16, 23, 22, 29), fill=highlight)
     if can_cast:
-        # Ojo/gema arcana en la punta (indica que lanza hechizos)
         d.ellipse((16, 9, 25, 18), fill=(255, 90, 220, 255), outline=(255, 240, 255, 255), width=1)
     else:
         d.ellipse((18, 11, 24, 17), fill=(195, 240, 255, 255))
@@ -49,11 +98,17 @@ def _get_tentacle_spell_texture() -> arcade.Texture:
     if key in _BOSS_ASSET_CACHE:
         return _BOSS_ASSET_CACHE[key]
 
-    img = Image.new("RGBA", (22, 22), (0, 0, 0, 0))
+    img = Image.new("RGBA", (26, 26), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.ellipse((1, 1, 21, 21), fill=(190, 50, 240, 110))
-    d.ellipse((4, 4, 18, 18), fill=(225, 70, 255, 235))
-    d.ellipse((7, 7, 15, 15), fill=(255, 240, 255, 255))
+    c = 13.0
+    d.ellipse((1, 1, 25, 25), fill=(175, 45, 235, 110))
+    pts = []
+    for i in range(10):
+        ang = (i / 10.0) * math.tau
+        rad = 11.5 if i % 2 == 0 else 6.5
+        pts.append((c + math.cos(ang) * rad, c + math.sin(ang) * rad))
+    d.polygon(pts, fill=(225, 70, 255, 235), outline=(255, 200, 255, 245))
+    d.ellipse((8, 8, 18, 18), fill=(255, 245, 255, 255))
 
     tex = arcade.Texture(name=key, image=img)
     _BOSS_ASSET_CACHE[key] = tex
@@ -67,13 +122,10 @@ def _get_big_portal_texture() -> arcade.Texture:
 
     img = Image.new("RGBA", (116, 62), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    # Marco de piedra y oro (Puerta Grande de descenso)
     d.rounded_rectangle((4, 4, 112, 58), radius=14, fill=(44, 34, 58, 255), outline=(240, 196, 68, 255), width=4)
-    # Arco interior luminoso
     d.rounded_rectangle((14, 12, 102, 54), radius=10, fill=(32, 96, 130, 245), outline=(120, 235, 255, 255), width=2)
     d.ellipse((28, 16, 88, 50), fill=(95, 225, 255, 175))
     d.ellipse((44, 22, 72, 44), fill=(245, 255, 255, 220))
-    # Runas doradas en pilares
     for ry in (18, 30, 42):
         d.rectangle((7, ry, 11, ry + 5), fill=(255, 218, 95, 255))
         d.rectangle((105, ry, 109, ry + 5), fill=(255, 218, 95, 255))
@@ -83,28 +135,74 @@ def _get_big_portal_texture() -> arcade.Texture:
     return tex
 
 
-class SafeZoneBlock(arcade.SpriteSolidColor):
-    """Cuadro verde de cobertura que desaparece tras un tiempo."""
-    def __init__(self, x: float, y: float, lifetime: float):
-        super().__init__(width=96, height=28, color=arcade.color.FOREST_GREEN)
+class SafeZoneBlock(arcade.Sprite):
+    """Escudo rúnico protector que se desgasta con cada Rayo Global del Jefe hasta romperse."""
+    def __init__(self, x: float, y: float, max_durability: int = 3):
+        self.max_durability = max(1, int(max_durability))
+        self.durability = self.max_durability
+        self.flash_timer = 0.0
+        super().__init__(_get_shield_texture("intact"))
         self.center_x = x
         self.center_y = y
-        self.lifetime = lifetime
+
+    def _wear_state(self) -> str:
+        ratio = self.durability / max(1, self.max_durability)
+        if ratio > 0.66:
+            return "intact"
+        if ratio > 0.33:
+            return "cracked"
+        return "critical"
+
+    def absorb_ray_hit(self, vfx=None) -> bool:
+        """Aplica 1 punto de desgaste por el rayo del jefe. Devuelve True si el escudo se destruyó."""
+        self.durability -= 1
+        self.flash_timer = 0.25
+        if self.durability <= 0:
+            if vfx:
+                vfx.burst(self.center_x, self.center_y, arcade.color.ORANGE_RED, count=18, speed=165, size=12, lifetime=0.45)
+                vfx.spawn_text("¡ESCUDO ROTO!", self.center_x, self.top + 8, arcade.color.ORANGE_RED, 10)
+            return True
+
+        self.texture = _get_shield_texture(self._wear_state())
+        if vfx:
+            vfx.burst(self.center_x, self.top, arcade.color.SPRING_GREEN, count=10, speed=120, size=10, lifetime=0.3)
+        return False
+
+    def update_shield(self, delta_time: float):
+        if self.flash_timer > 0:
+            self.flash_timer = max(0.0, self.flash_timer - delta_time)
+            self.color = (220, 255, 255, 255)
+        else:
+            self.color = (255, 255, 255, 255)
 
     def covers_player(self, player) -> bool:
-        """Devuelve True si el jugador está escondido detrás (debajo) de este bloque."""
+        """Devuelve True si el jugador está escondido detrás (debajo) de este escudo."""
         in_x = (self.left - 10) <= player.center_x <= (self.right + 10)
         behind_y = player.center_y < self.bottom
         return in_x and behind_y
 
+    def draw_durability_pips(self):
+        pip_w = 12
+        pip_h = 4
+        gap = 4
+        total_w = self.max_durability * pip_w + max(0, self.max_durability - 1) * gap
+        start_x = self.center_x - total_w / 2
+        y = self.top + 5
+        for i in range(self.max_durability):
+            col = arcade.color.SPRING_GREEN if i < self.durability else (55, 48, 65, 200)
+            if self.durability == 1 and i == 0:
+                col = arcade.color.ORANGE_RED
+            arcade.draw_lbwh_rectangle_filled(start_x + i * (pip_w + gap), y, pip_w, pip_h, col)
+
 
 class TentacleSpell(arcade.Sprite):
-    """Hechizo lanzado por los tentáculos a partir del Nivel 2."""
+    """Hechizo arcano giratorio lanzado por los tentáculos a partir del Nivel 2."""
     def __init__(self, x: float, y: float, target_x: float, target_y: float, speed: float = 3.5, damage: int = 14):
         super().__init__(_get_tentacle_spell_texture())
         self.center_x = x
         self.center_y = y
         self.damage = damage
+        self._trail_timer = 0.0
 
         angle = math.atan2(target_y - y, target_x - x)
         self.change_x = math.cos(angle) * speed
@@ -113,6 +211,8 @@ class TentacleSpell(arcade.Sprite):
     def update(self, delta_time: float = 1 / 60):
         self.center_x += self.change_x
         self.center_y += self.change_y
+        self.angle += 300.0 * delta_time
+        self._trail_timer += delta_time
 
 
 class BossTentacle(arcade.Sprite):
@@ -171,7 +271,6 @@ class BossTentacle(arcade.Sprite):
         else:
             self.color = (255, 255, 255, 255)
 
-        # 1) Golpe cuerpo a cuerpo si un jugador se acerca mucho
         for p in players:
             if not p.is_alive:
                 continue
@@ -186,7 +285,6 @@ class BossTentacle(arcade.Sprite):
                         vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 13)
                         vfx.add_shake(4.5, 0.16)
 
-        # 2) Lanzar hechizos a partir del Nivel 2
         if self.can_cast:
             self.spell_timer -= delta_time
             if self.spell_timer <= 0:
@@ -208,7 +306,6 @@ class BossTentacle(arcade.Sprite):
                         vfx.burst(self.center_x, self.center_y + 12, arcade.color.MAGENTA, count=5, speed=85, size=8, lifetime=0.22)
 
     def draw_hp_bar(self):
-        # Anillo sutil de peligro cuerpo a cuerpo
         ring_color = (255, 80, 90, 175) if self.melee_flash > 0 else (90, 140, 230, 65)
         arcade.draw_circle_outline(self.center_x, self.center_y - 4, self.damage_radius, ring_color, 1.5)
 
@@ -282,25 +379,28 @@ class BossExitPortal(arcade.Sprite):
 
 
 class ExplosionZone:
-    """Círculo rojo que avisa 2 segundos y luego explota."""
-    def __init__(self, x: float, y: float, radius: float = 52, damage: int = 30):
+    """Sello rúnico arcano que gira y se carga 2 segundos antes de detonar en onda expansiva."""
+    def __init__(self, x: float, y: float, radius: float = 54, damage: int = 30):
         self.x = x
         self.y = y
         self.radius = radius
         self.warning_timer = 2.0
-        self.flash_timer = 0.25
+        self.flash_timer = 0.30
         self.exploded = False
         self.finished = False
         self.damage = damage
+        self.spin_angle = 0.0
 
     def update(self, delta_time: float, players: arcade.SpriteList, vfx=None):
+        self.spin_angle += 2.6 * delta_time
         if not self.exploded:
             self.warning_timer -= delta_time
             if self.warning_timer <= 0:
                 self.exploded = True
                 audio.play_sfx("explosion", volume=0.55)
                 if vfx:
-                    vfx.burst(self.x, self.y, arcade.color.ORANGE_RED, count=18, speed=180, size=16, lifetime=0.4)
+                    vfx.ring_burst(self.x, self.y, arcade.color.GOLD, count=16, speed=180, size=14, lifetime=0.35)
+                    vfx.burst(self.x, self.y, arcade.color.ORANGE_RED, count=18, speed=195, size=16, lifetime=0.42)
                     vfx.add_shake(7.0, 0.24)
                 for p in players:
                     if p.is_alive and math.hypot(p.center_x - self.x, p.center_y - self.y) <= self.radius:
@@ -317,10 +417,20 @@ class ExplosionZone:
     def draw(self):
         if not self.exploded:
             progress = 1.0 - (self.warning_timer / 2.0)
-            arcade.draw_circle_outline(self.x, self.y, self.radius, arcade.color.RED, 3)
-            arcade.draw_circle_filled(self.x, self.y, self.radius * progress, (180, 20, 20, 110))
+            # Sello arcano concéntrico + cruz rúnica giratoria
+            arcade.draw_circle_outline(self.x, self.y, self.radius, (255, 65, 65, 225), 2.5)
+            arcade.draw_circle_outline(self.x, self.y, self.radius * 0.78, (255, 165, 60, 175), 1.5)
+            for i in range(4):
+                ang = self.spin_angle + i * (math.pi / 2)
+                rx = self.x + math.cos(ang) * (self.radius * 0.88)
+                ry = self.y + math.sin(ang) * (self.radius * 0.88)
+                arcade.draw_circle_filled(rx, ry, 4.0, (255, 200, 80, 220))
+            arcade.draw_circle_filled(self.x, self.y, self.radius * progress, (215, 35, 25, 120))
         else:
-            arcade.draw_circle_filled(self.x, self.y, self.radius, (255, 80, 20, 200))
+            ratio = max(0.0, self.flash_timer / 0.30)
+            arcade.draw_circle_filled(self.x, self.y, self.radius * (1.12 - 0.12 * ratio), (255, 95, 25, int(195 * ratio)))
+            arcade.draw_circle_filled(self.x, self.y, self.radius * 0.55 * ratio, (255, 245, 180, int(230 * ratio)))
+            arcade.draw_circle_outline(self.x, self.y, self.radius * (1.28 - 0.28 * ratio), (255, 215, 90, int(240 * ratio)), 3)
 
 
 class LevelBoss(AnimatedSprite):
@@ -438,7 +548,7 @@ class LevelBoss(AnimatedSprite):
 
 
 class BossEncounter:
-    """Coordina las mecánicas del Jefe Final: escudo por tentáculos, rayo global, explosiones y tentáculos con hechizos."""
+    """Coordina las mecánicas del Jefe Final: escudo por tentáculos, escudos desgastables por rayo y ataques visuales."""
     def __init__(self, stage: int = 1, num_players: int = 1, hp_scale: float | None = None):
         self.stage = max(1, stage)
         self.scaling = get_stage_scaling(self.stage, num_players)
@@ -453,12 +563,11 @@ class BossEncounter:
         self.safe_zones = arcade.SpriteList()
         self.explosions: list[ExplosionZone] = []
 
-        # 3 zonas seguras verdes que desaparecen progresivamente
-        zone_positions = [(240, 245, 38.0), (480, 245, 54.0), (720, 245, 70.0)]
-        for x, y, life in zone_positions:
-            self.safe_zones.append(SafeZoneBlock(x, y, life))
+        # 3 escudos rúnicos que se desgastan con cada Rayo Global del Jefe (durabilidad: 2, 4, 3 rayos)
+        shield_specs = [(240, 248, 2), (480, 248, 4), (720, 248, 3)]
+        for x, y, dur in shield_specs:
+            self.safe_zones.append(SafeZoneBlock(x, y, max_durability=dur))
 
-        # Oleadas de tentáculos: el jefe es invulnerable mientras quede al menos 1 tentáculo vivo
         self.vulnerable_duration = 8.0
         self.vulnerable_timer = 0.0
         self._was_shielded = False
@@ -467,10 +576,11 @@ class BossEncounter:
 
         self.ray_damage = int(round(30 * self.scaling["boss_damage_scale"]))
         self.explosion_damage = int(round(30 * self.scaling["boss_damage_scale"]))
-        self.ray_interval = max(3.6, 5.2 - 0.25 * (self.stage - 1))
+        self.ray_interval = max(4.0, 5.6 - 0.25 * (self.stage - 1))
         self.ray_timer = self.ray_interval
         self.ray_warning_time = 1.5
         self.ray_flash_timer = 0.0
+        self.ray_bolts: list[list[tuple[float, float]]] = []
         self.explosion_timer = 3.5
 
         self.ray_warning_label = arcade.Text(
@@ -492,7 +602,6 @@ class BossEncounter:
             bold=True,
         )
 
-        # Invocar la primera oleada de tentáculos desde el inicio
         self.spawn_tentacle_wave()
 
     @property
@@ -507,6 +616,24 @@ class BossEncounter:
         b = self.pending_banner
         self.pending_banner = None
         return b
+
+    def _build_global_ray_bolts(self):
+        """Genera rayos verticales zigzagueantes por todo el campo; se detienen sobre los escudos activos."""
+        bolts = []
+        for col_x in range(96, SCREEN_WIDTH - 48, 96):
+            # Si hay un escudo cubriendo esta columna, el rayo impacta en su borde superior
+            stop_y = 48.0
+            for z in self.safe_zones:
+                if (z.left - 8) <= col_x <= (z.right + 8):
+                    stop_y = max(stop_y, z.top)
+            pts = [(col_x, SCREEN_HEIGHT - 40)]
+            y = SCREEN_HEIGHT - 40
+            while y > stop_y + 32:
+                y -= 34
+                pts.append((col_x + random.uniform(-14, 14), y))
+            pts.append((col_x, stop_y))
+            bolts.append(pts)
+        self.ray_bolts = bolts
 
     def spawn_tentacle_wave(self, vfx=None):
         count = self.scaling["tentacle_count"]
@@ -540,7 +667,6 @@ class BossEncounter:
         self.vulnerable_timer = 0.0
 
     def try_damage_boss(self, element: str, base_damage: int) -> tuple[bool, int, bool]:
-        """Intenta dañar al jefe. Devuelve (murió, daño_real, bloqueado_por_escudo)."""
         if self.is_shielded:
             return False, 0, True
         died = self.boss.apply_element_hit(element, base_damage)
@@ -552,7 +678,6 @@ class BossEncounter:
 
         self.shield_pulse += delta_time
 
-        # Verificar transición de escudo roto -> fase vulnerable
         if self._was_shielded and not self.is_shielded:
             self._was_shielded = False
             self.vulnerable_timer = self.vulnerable_duration
@@ -562,7 +687,6 @@ class BossEncounter:
                 vfx.add_shake(7.0, 0.25)
             self.pending_banner = ("¡ESCUDO ROTO! ¡Ataca al Jefe ahora!", arcade.color.GOLD)
 
-        # Ventana vulnerable antes de invocar nueva oleada de tentáculos
         if not self.is_shielded:
             self.vulnerable_timer -= delta_time
             if self.vulnerable_timer <= 0:
@@ -573,7 +697,6 @@ class BossEncounter:
                     arcade.color.CYAN,
                 )
 
-        # Quemadura solo hace daño si el jefe no tiene escudo activo
         if not self.is_shielded:
             if self.boss.update_status(delta_time):
                 self.boss.remove_from_sprite_lists()
@@ -581,25 +704,25 @@ class BossEncounter:
         else:
             self.boss.update_animation(delta_time)
 
-        # 1) Desaparición progresiva de zonas seguras
-        for zone in list(self.safe_zones):
-            zone.lifetime -= delta_time
-            if zone.lifetime <= 5.0:
-                zone.color = arcade.color.YELLOW_GREEN
-            if zone.lifetime <= 0:
-                zone.remove_from_sprite_lists()
+        # 1) Actualizar estado visual de los escudos
+        for zone in self.safe_zones:
+            zone.update_shield(delta_time)
 
-        # 2) Rayo global periódico
+        # 2) Rayo global periódico: daña jugadores descubiertos y DESGASTA cada escudo activo
         if self.ray_flash_timer > 0:
-            self.ray_flash_timer -= delta_time
+            self.ray_flash_timer = max(0.0, self.ray_flash_timer - delta_time)
 
         self.ray_timer -= delta_time
         if self.ray_timer <= 0:
             self.ray_timer = self.ray_interval
-            self.ray_flash_timer = 0.35
-            audio.play_sfx("boss_ray", volume=0.6)
+            self.ray_flash_timer = 0.42
+            self._build_global_ray_bolts()
+            audio.play_sfx("boss_ray", volume=0.62)
             if vfx:
-                vfx.add_shake(10.0, 0.32)
+                vfx.add_shake(10.0, 0.34)
+                vfx.ring_burst(self.boss.center_x, self.boss.center_y, arcade.color.RED_ORANGE, count=22, speed=240, size=16)
+
+            # Evaluar cobertura ANTES de desgastar los escudos en este impacto
             for p in players:
                 if not p.is_alive:
                     continue
@@ -611,13 +734,20 @@ class BossEncounter:
                         if vfx:
                             vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 14)
 
-        # 3) Actualizar tentáculos (golpe melee + hechizos desde Nivel 2)
+            # Desgastar cada escudo en 1 punto; los que llegan a 0 desaparecen
+            for zone in list(self.safe_zones):
+                if zone.absorb_ray_hit(vfx=vfx):
+                    zone.remove_from_sprite_lists()
+
+        # 3) Tentáculos y sus hechizos
         for tent in list(self.tentacle_list):
             tent.update_tentacle(delta_time, players, self.tentacle_spell_list, vfx=vfx)
 
-        # Actualizar hechizos de tentáculos y sus colisiones
         self.tentacle_spell_list.update(delta_time)
         for bolt in list(self.tentacle_spell_list):
+            if vfx and bolt._trail_timer >= 0.06:
+                bolt._trail_timer = 0.0
+                vfx.burst(bolt.center_x, bolt.center_y, arcade.color.MAGENTA, count=1, speed=35, size=7, lifetime=0.18)
             hit_wall = wall_list is not None and arcade.check_for_collision_with_list(bolt, wall_list)
             if (
                 hit_wall
@@ -640,7 +770,7 @@ class BossEncounter:
                     bolt.remove_from_sprite_lists()
                     break
 
-        # 4) Zonas rojas de explosión
+        # 4) Zonas de explosión rúnicas
         self.explosion_timer -= delta_time
         if self.explosion_timer <= 0:
             self.explosion_timer = max(2.4, 3.8 - 0.2 * (self.stage - 1))
@@ -662,14 +792,28 @@ class BossEncounter:
         for exp in self.explosions:
             exp.draw()
 
+        # Aviso visual de carga del Rayo Global
         if 0 < self.ray_timer <= self.ray_warning_time:
-            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (180, 0, 0, 45))
-            self.ray_warning_label.text = f"¡RAYO EN {self.ray_timer:.1f}s! ¡CUBRIRSE DETRÁS DEL VERDE!"
+            charge = 1.0 - (self.ray_timer / self.ray_warning_time)
+            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (180, 18, 28, int(25 + 45 * charge)))
+            # Líneas de carga convergiendo desde arriba
+            for col_x in range(96, SCREEN_WIDTH - 48, 96):
+                arcade.draw_line(col_x, SCREEN_HEIGHT - 40, col_x, 48, (255, 110, 90, int(40 + 75 * charge)), 1.5)
+            arcade.draw_circle_outline(self.boss.center_x, self.boss.center_y, 70 + 25 * (1.0 - charge), (255, 90, 60, 200), 3)
+            self.ray_warning_label.text = f"¡RAYO GLOBAL EN {self.ray_timer:.1f}s! ¡CÚBRETE DETRÁS DE UN ESCUDO!"
             self.ray_warning_label.draw()
         elif self.ray_flash_timer > 0:
-            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (255, 40, 40, 120))
+            ratio = self.ray_flash_timer / 0.42
+            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (255, 55, 45, int(115 * ratio)))
+            for pts in self.ray_bolts:
+                if len(pts) >= 2:
+                    arcade.draw_line_strip(pts, (255, 120, 60, int(210 * ratio)), max(2.0, 9.0 * ratio))
+                    arcade.draw_line_strip(pts, (255, 245, 190, int(255 * ratio)), max(1.5, 3.5 * ratio))
 
         self.safe_zones.draw()
+        for zone in self.safe_zones:
+            zone.draw_durability_pips()
+
         self.tentacle_list.draw()
         for tent in self.tentacle_list:
             tent.draw_hp_bar()

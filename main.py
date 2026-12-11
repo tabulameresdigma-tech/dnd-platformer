@@ -15,7 +15,7 @@ from src.dungeon import room
 from src.dungeon.dungeon import Dungeon
 from src.dungeon.traps import CrushingWall, ArrowTrap, BouncingFireball
 from src.entities.player import AngelPlayer
-from src.entities.spell import Spell, MeleeSlash
+from src.entities.spell import Spell, MeleeSlash, LightningBeam
 from src.entities.enemy import Enemy, EnemyProjectile
 from src.entities.companion import NatureCompanion
 from src.entities.boss import BossEncounter, BossExitPortal
@@ -41,6 +41,7 @@ class GameView(arcade.View):
         self.companion_list = None
         self.player_physics = []
         self.spell_list = None
+        self.beam_list: list[LightningBeam] = []
         self.enemy_list = None
         self.enemy_physics = []
         self.enemy_projectile_list = None  # Nueva lista para proyectiles de artilleros
@@ -141,6 +142,7 @@ class GameView(arcade.View):
         room.visited = True
         self.room_fade_alpha = 210.0 if entered_from else 120.0
         self.spell_list = arcade.SpriteList()
+        self.beam_list = []
         self.enemy_list = arcade.SpriteList()
         self.enemy_physics = []
         self.enemy_projectile_list = arcade.SpriteList()
@@ -214,6 +216,8 @@ class GameView(arcade.View):
                     damage_scale=scaling["enemy_damage_scale"],
                     speed_scale=scaling["enemy_speed_scale"],
                     proj_speed_scale=scaling["projectile_speed_scale"],
+                    proj_damage=scaling["mage_proj_damage"],
+                    proj_size=scaling["mage_proj_size"],
                 )
                 self.enemy_list.append(enemy)
                 self.enemy_physics.append((enemy, arcade.PhysicsEngineSimple(enemy, room.wall_list)))
@@ -307,13 +311,65 @@ class GameView(arcade.View):
                 self.spell_list.append(bolt)
             self.vfx.burst(player.center_x, player.center_y, arcade.color.BLUE_VIOLET, count=10, speed=130)
         elif el == "rayo":
-            audio.play_sfx("special", volume=0.55)
-            self.vfx.ring_burst(player.center_x, player.center_y, arcade.color.YELLOW, count=20, speed=210)
-            self.vfx.add_shake(4.5, 0.16)
-            for enemy in self.enemy_list:
-                dist = math.hypot(enemy.center_x - player.center_x, enemy.center_y - player.center_y)
-                if 0 < dist < 180:
-                    enemy.apply_knockback(player.center_x, player.center_y, 65, room.wall_list)
+            # Rayo direccional perforante de alto poder que atraviesa múltiples enemigos
+            beam_damage = max(30, int(round(player.damage * 2.4)))
+            beam = LightningBeam(
+                player.center_x,
+                player.center_y,
+                target_x,
+                target_y,
+                room=room,
+                damage=beam_damage,
+            )
+            self.beam_list.append(beam)
+            audio.play_sfx("boss_ray", volume=0.55)
+            self.vfx.add_shake(6.0, 0.22)
+            self.vfx.burst(player.center_x, player.center_y, arcade.color.YELLOW, count=10, speed=150)
+
+            for enemy in list(self.enemy_list):
+                if beam.hits_point(enemy.center_x, enemy.center_y, extra_radius=22.0):
+                    died = enemy.apply_element_hit("rayo", beam_damage)
+                    enemy.apply_knockback(player.center_x, player.center_y, 26, room.wall_list)
+                    if enemy.last_reaction_triggered:
+                        audio.play_sfx("reaction", volume=0.6)
+                        self.vfx.ring_burst(enemy.center_x, enemy.center_y, arcade.color.GOLD, count=14, speed=180)
+                        self.vfx.spawn_text(
+                            f"-{enemy.last_damage_taken} {enemy.last_reaction_triggered}",
+                            enemy.center_x, enemy.top + 10, arcade.color.GOLD, 13
+                        )
+                    else:
+                        self.vfx.burst(enemy.center_x, enemy.center_y, arcade.color.YELLOW, count=10, speed=145)
+                        self.vfx.spawn_text(f"-{enemy.last_damage_taken}", enemy.center_x, enemy.top + 8, arcade.color.YELLOW, 13)
+                    if died:
+                        audio.play_sfx("enemy_death", volume=0.45)
+                        self.vfx.burst(enemy.center_x, enemy.center_y, arcade.color.CRIMSON, count=14, speed=165)
+                        enemy.remove_from_sprite_lists()
+                        self.enemies_defeated += 1
+                        self.stage_enemies_defeated += 1
+
+            if self.boss_encounter:
+                boss = self.boss_encounter.boss
+                if beam.hits_point(boss.center_x, boss.center_y, extra_radius=46.0):
+                    _, dealt, blocked = self.boss_encounter.try_damage_boss("rayo", beam_damage)
+                    if blocked:
+                        self.vfx.burst(boss.center_x, boss.center_y, arcade.color.CYAN, count=8, speed=110)
+                        self.vfx.spawn_text("¡INMUNE!", boss.center_x, boss.center_y + 18, arcade.color.CYAN, 12)
+                    elif boss.last_reaction_triggered:
+                        audio.play_sfx("reaction", volume=0.6)
+                        self.vfx.ring_burst(boss.center_x, boss.center_y, arcade.color.GOLD, count=16, speed=190)
+                        self.vfx.spawn_text(f"-{dealt} {boss.last_reaction_triggered}", boss.center_x, boss.center_y + 18, arcade.color.GOLD, 14)
+                    else:
+                        self.vfx.burst(boss.center_x, boss.center_y, arcade.color.YELLOW, count=12, speed=160)
+                        self.vfx.spawn_text(f"-{dealt}", boss.center_x, boss.center_y + 14, arcade.color.YELLOW, 14)
+
+                for t in list(self.boss_encounter.tentacle_list):
+                    if beam.hits_point(t.center_x, t.center_y, extra_radius=24.0):
+                        died = t.apply_element_hit("rayo", beam_damage)
+                        self.vfx.burst(t.center_x, t.center_y, arcade.color.YELLOW, count=10, speed=140)
+                        self.vfx.spawn_text(f"-{beam_damage}", t.center_x, t.top + 8, arcade.color.YELLOW, 12)
+                        if died:
+                            audio.play_sfx("enemy_death", volume=0.4)
+                            t.remove_from_sprite_lists()
         elif el == "caballero":
             audio.play_sfx("special", volume=0.6)
             self.vfx.ring_burst(player.center_x, player.center_y, arcade.color.LIGHT_STEEL_BLUE, count=20, speed=190)
@@ -469,6 +525,8 @@ class GameView(arcade.View):
         self.enemy_list.draw()
         self.enemy_projectile_list.draw()  # Dibujar proyectiles de los artilleros
         self.spell_list.draw()
+        for beam in self.beam_list:
+            beam.draw()
         self.companion_list.draw()
         self.player_list.draw()
         self.vfx.draw()
@@ -522,6 +580,9 @@ class GameView(arcade.View):
 
         self.spell_list.update(delta_time)
         self.enemy_projectile_list.update(delta_time)
+        for beam in list(self.beam_list):
+            if not beam.update(delta_time):
+                self.beam_list.remove(beam)
 
         for comp in self.companion_list:
             if comp.update_ai(delta_time, self.enemy_list):
@@ -534,7 +595,7 @@ class GameView(arcade.View):
         for box in self.arrow_trap_list:
             box.update_trap(delta_time, self.trap_projectile_list)
         for fb in self.fireball_list:
-            fb.update_trap(delta_time, room.wall_list)
+            fb.update_trap(delta_time, room.wall_list, vfx=self.vfx)
         self.trap_projectile_list.update(delta_time)
 
         # Actualizar Jefe Final
@@ -577,8 +638,11 @@ class GameView(arcade.View):
             if arcade.check_for_collision_with_list(arrow, room.wall_list):
                 arrow.remove_from_sprite_lists()
 
-        # Colisiones de proyectiles enemigos (artilleros) con muros y jugadores
+        # Colisiones de proyectiles enemigos (magos/artilleros) con muros y jugadores
         for e_proj in list(self.enemy_projectile_list):
+            if e_proj.trail_timer >= 0.06:
+                e_proj.trail_timer = 0.0
+                self.vfx.burst(e_proj.center_x, e_proj.center_y, arcade.color.ORANGE_RED, count=1, speed=35, size=8, lifetime=0.18)
             if (
                 arcade.check_for_collision_with_list(e_proj, room.wall_list)
                 or e_proj.center_x < 0 or e_proj.center_x > SCREEN_WIDTH
@@ -625,6 +689,7 @@ class GameView(arcade.View):
                     target.center_y,
                     room.wall_list,
                     self.enemy_projectile_list,
+                    room=room,
                 )
             engine.update()
 

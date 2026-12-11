@@ -1,3 +1,5 @@
+from collections import deque
+import math
 import os
 import arcade
 from PIL import Image
@@ -116,6 +118,9 @@ class Room:
         self.locked_doors = arcade.SpriteList(use_spatial_hash=True)
         self.decor_list = arcade.SpriteList(use_spatial_hash=False)
         self.interactive_list = arcade.SpriteList(use_spatial_hash=False)
+        self.blocked_cells: set[tuple[int, int]] = set()
+        self.grid_cols = SCREEN_WIDTH // TILE_SIZE
+        self.grid_rows = SCREEN_HEIGHT // TILE_SIZE
 
         self.chest: TreasureChest | None = None
         if chest_config:
@@ -199,6 +204,7 @@ class Room:
                 is_pillar = (col, row) in self.pillars
 
                 if is_border or is_pillar:
+                    self.blocked_cells.add((col, row))
                     wall = self._create_tile(_WALL_TEX, COLOR_WALL, x, y)
                     self.wall_list.append(wall)
 
@@ -251,3 +257,88 @@ class Room:
 
         if self.chest:
             self.chest.unlock()
+
+    def _to_cell(self, x: float, y: float) -> tuple[int, int]:
+        col = max(0, min(self.grid_cols - 1, int(x // TILE_SIZE)))
+        row = max(0, min(self.grid_rows - 1, int(y // TILE_SIZE)))
+        return col, row
+
+    def _cell_center(self, col: int, row: int) -> tuple[float, float]:
+        return col * TILE_SIZE + TILE_SIZE / 2.0, row * TILE_SIZE + TILE_SIZE / 2.0
+
+    def has_line_of_sight(self, x1: float, y1: float, x2: float, y2: float, margin: float = 13.0) -> bool:
+        """Comprueba si hay línea despejada (con margen físico) entre dos puntos sin tocar muros ni pilares."""
+        dx = x2 - x1
+        dy = y2 - y1
+        dist = math.hypot(dx, dy)
+        if dist < 1e-3:
+            return True
+
+        steps = max(2, int(dist // 14))
+        px = -dy / dist * margin
+        py = dx / dist * margin
+
+        for i in range(1, steps):
+            t = i / steps
+            sx = x1 + dx * t
+            sy = y1 + dy * t
+            for ox, oy in ((0.0, 0.0), (px, py), (-px, -py)):
+                if self._to_cell(sx + ox, sy + oy) in self.blocked_cells:
+                    return False
+        return True
+
+    def get_next_path_target(self, from_x: float, from_y: float, to_x: float, to_y: float) -> tuple[float, float] | None:
+        """Calcula el siguiente punto libre por BFS alrededor de pilares y estructuras."""
+        start = self._to_cell(from_x, from_y)
+        goal = self._to_cell(to_x, to_y)
+        if start == goal:
+            return None
+
+        # Si el destino está justo en una celda bloqueada, usar su vecina libre más cercana
+        if goal in self.blocked_cells:
+            for dc, dr in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                cand = (goal[0] + dc, goal[1] + dr)
+                if 0 <= cand[0] < self.grid_cols and 0 <= cand[1] < self.grid_rows and cand not in self.blocked_cells:
+                    goal = cand
+                    break
+
+        q = deque([goal])
+        next_step: dict[tuple[int, int], tuple[int, int] | None] = {goal: None}
+        cardinals = ((1, 0), (-1, 0), (0, 1), (0, -1))
+        diagonals = ((1, 1), (1, -1), (-1, 1), (-1, -1))
+
+        while q:
+            curr = q.popleft()
+            if curr == start:
+                break
+            cx, cy = curr
+
+            for dc, dr in cardinals:
+                nb = (cx + dc, cy + dr)
+                if (
+                    0 <= nb[0] < self.grid_cols
+                    and 0 <= nb[1] < self.grid_rows
+                    and nb not in next_step
+                    and (nb not in self.blocked_cells or nb == start)
+                ):
+                    next_step[nb] = curr
+                    q.append(nb)
+
+            # Diagonales solo si ambas cardinales adyacentes están libres (evita engancharse en esquinas)
+            for dc, dr in diagonals:
+                nb = (cx + dc, cy + dr)
+                if (
+                    0 <= nb[0] < self.grid_cols
+                    and 0 <= nb[1] < self.grid_rows
+                    and nb not in next_step
+                    and (nb not in self.blocked_cells or nb == start)
+                    and (cx + dc, cy) not in self.blocked_cells
+                    and (cx, cy + dr) not in self.blocked_cells
+                ):
+                    next_step[nb] = curr
+                    q.append(nb)
+
+        nxt = next_step.get(start)
+        if nxt is None:
+            return None
+        return self._cell_center(nxt[0], nxt[1])
