@@ -3,6 +3,7 @@ import random
 import arcade
 from src.config import SCREEN_WIDTH, SCREEN_HEIGHT
 from src.graphics.animation import AnimatedSprite
+from src.audio import audio
 
 
 class SafeZoneBlock(arcade.SpriteSolidColor):
@@ -56,14 +57,22 @@ class ExplosionZone:
         self.finished = False
         self.damage = 30
 
-    def update(self, delta_time: float, players: arcade.SpriteList):
+    def update(self, delta_time: float, players: arcade.SpriteList, vfx=None):
         if not self.exploded:
             self.warning_timer -= delta_time
             if self.warning_timer <= 0:
                 self.exploded = True
+                audio.play_sfx("explosion", volume=0.55)
+                if vfx:
+                    vfx.burst(self.x, self.y, arcade.color.ORANGE_RED, count=18, speed=180, size=16, lifetime=0.4)
+                    vfx.add_shake(7.0, 0.24)
                 for p in players:
                     if p.is_alive and math.hypot(p.center_x - self.x, p.center_y - self.y) <= self.radius:
-                        p.take_damage(self.damage)
+                        dmg = p.take_damage(self.damage)
+                        if dmg > 0:
+                            audio.play_sfx("player_hit")
+                            if vfx:
+                                vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 13)
         else:
             self.flash_timer -= delta_time
             if self.flash_timer <= 0:
@@ -82,7 +91,7 @@ class ExplosionZone:
 
 class LevelBoss(AnimatedSprite):
     """Jefe final de la mazmorra en la parte superior de la sala."""
-    def __init__(self):
+    def __init__(self, hp_scale: float = 1.0):
         super().__init__(
             sprite_dir="assets/sprites/boss",
             display_size=128,
@@ -91,8 +100,11 @@ class LevelBoss(AnimatedSprite):
         )
         self.center_x = SCREEN_WIDTH / 2
         self.center_y = SCREEN_HEIGHT - 115
-        self.max_hp = 650
-        self.hp = 650
+        scaled_hp = max(450, int(round(650 * hp_scale)))
+        self.max_hp = scaled_hp
+        self.hp = scaled_hp
+        self.last_damage_taken = 0
+        self.last_reaction_triggered = ""
 
         # Soporte para estados y combos elementales
         self.status: str | None = None
@@ -104,20 +116,24 @@ class LevelBoss(AnimatedSprite):
 
     def apply_element_hit(self, element: str, base_damage: int) -> bool:
         final_damage = base_damage
+        self.last_reaction_triggered = ""
         if self.status == "enredado" and element == "fuego":
             final_damage += 30
             self.status = "quemado"
             self.status_timer = 3.0
+            self.last_reaction_triggered = "¡INCENDIO!"
             self._show_reaction("¡INCENDIO! +30")
         elif self.status == "maldito" and element == "rayo":
             final_damage *= 2
             self.status = None
             self.status_timer = 0.0
+            self.last_reaction_triggered = "¡TORMENTA!"
             self._show_reaction("¡TORMENTA! x2")
         elif self.status == "quemado" and element == "oscuridad":
             final_damage += 25
             self.status = None
             self.status_timer = 0.0
+            self.last_reaction_triggered = "¡ECLIPSE!"
             self._show_reaction("¡ECLIPSE! +25")
         else:
             if element == "naturaleza":
@@ -130,6 +146,7 @@ class LevelBoss(AnimatedSprite):
                 self.status = "maldito"
                 self.status_timer = 3.5
 
+        self.last_damage_taken = final_damage
         self.hp = max(0, self.hp - final_damage)
         self.trigger_hit_flash()
         return self.hp <= 0
@@ -177,8 +194,8 @@ class LevelBoss(AnimatedSprite):
 
 class BossEncounter:
     """Coordina las 3 mecánicas de la sala del Jefe Final."""
-    def __init__(self):
-        self.boss = LevelBoss()
+    def __init__(self, hp_scale: float = 1.0):
+        self.boss = LevelBoss(hp_scale=hp_scale)
         self.boss_list = arcade.SpriteList()
         self.boss_list.append(self.boss)
 
@@ -212,7 +229,7 @@ class BossEncounter:
     def is_defeated(self) -> bool:
         return self.boss.hp <= 0
 
-    def update(self, delta_time: float, players: arcade.SpriteList):
+    def update(self, delta_time: float, players: arcade.SpriteList, vfx=None):
         if self.is_defeated:
             return
 
@@ -236,12 +253,19 @@ class BossEncounter:
         if self.ray_timer <= 0:
             self.ray_timer = 5.0
             self.ray_flash_timer = 0.35
+            audio.play_sfx("boss_ray", volume=0.6)
+            if vfx:
+                vfx.add_shake(10.0, 0.32)
             for p in players:
                 if not p.is_alive:
                     continue
                 is_safe = any(z.covers_player(p) for z in self.safe_zones)
                 if not is_safe:
-                    p.take_damage(30)
+                    dmg = p.take_damage(30)
+                    if dmg > 0:
+                        audio.play_sfx("player_hit")
+                        if vfx:
+                            vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 14)
 
         # 3) Aparición de tentáculos azules (máximo 8 en pantalla)
         self.tentacle_timer -= delta_time
@@ -255,7 +279,11 @@ class BossEncounter:
         for tent in self.tentacle_list:
             for p in players:
                 if p.is_alive and math.hypot(p.center_x - tent.center_x, p.center_y - tent.center_y) <= tent.damage_radius:
-                    p.take_damage(tent.damage)
+                    dmg = p.take_damage(tent.damage)
+                    if dmg > 0:
+                        audio.play_sfx("player_hit")
+                        if vfx:
+                            vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 12)
 
         # 4) Zonas rojas de explosión (2 segundos de aviso, mayormente detrás de zonas seguras)
         self.explosion_timer -= delta_time
@@ -271,7 +299,7 @@ class BossEncounter:
             self.explosions.append(ExplosionZone(ex, ey))
 
         for exp in list(self.explosions):
-            exp.update(delta_time, players)
+            exp.update(delta_time, players, vfx=vfx)
             if exp.finished:
                 self.explosions.remove(exp)
 

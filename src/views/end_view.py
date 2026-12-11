@@ -1,4 +1,5 @@
 import arcade
+from src.audio import audio
 from src.config import SCREEN_WIDTH, SCREEN_HEIGHT
 
 
@@ -71,6 +72,8 @@ class EndGameView(arcade.View):
 
     def on_show_view(self):
         self.window.background_color = (20, 40, 30) if self.victory else (45, 18, 22)
+        audio.stop_music()
+        audio.play_sfx("victory" if self.victory else "defeat", volume=0.6)
 
     def on_draw(self):
         self.clear()

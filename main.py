@@ -20,6 +20,8 @@ from src.entities.enemy import Enemy, EnemyProjectile
 from src.entities.companion import NatureCompanion
 from src.entities.boss import BossEncounter
 from src.entities.treasure import RewardBanner
+from src.graphics.vfx import VFXManager
+from src.audio import audio
 from src.views.lobby_view import LobbyView
 from src.views.end_view import EndGameView
 from src.views.shop_view import ShopView
@@ -55,12 +57,18 @@ class GameView(arcade.View):
         self.total_gold_earned = 0
         self.interact_cooldown = 0.0
         self.reward_banner = RewardBanner()
+        self.vfx = VFXManager()
+        self.world_camera = arcade.camera.Camera2D()
+        self.ui_camera = arcade.camera.Camera2D()
 
         self.hud_text = arcade.Text("", 15, SCREEN_HEIGHT - 28, arcade.color.WHITE, 12)
 
     def on_show_view(self):
         self.window.background_color = COLOR_FLOOR
         self.keys_pressed.clear()
+        if self.dungeon:
+            track = "bgm_boss" if self.dungeon.current_room.is_boss_room else "bgm_dungeon"
+            audio.play_music(track)
 
     def setup(self):
         self.dungeon = Dungeon()
@@ -71,6 +79,7 @@ class GameView(arcade.View):
         self.total_gold_earned = 0
         self.interact_cooldown = 0.0
         self.reward_banner = RewardBanner()
+        self.vfx.clear()
 
         for idx, cfg in enumerate(self.team_config):
             px = SCREEN_WIDTH / 2 + (idx - 1) * 40
@@ -97,7 +106,12 @@ class GameView(arcade.View):
         self.arrow_trap_list = arcade.SpriteList()
         self.trap_projectile_list = arcade.SpriteList()
         self.fireball_list = arcade.SpriteList()
-        self.boss_encounter = BossEncounter() if (room.is_boss_room and not room.cleared) else None
+        self.vfx.clear()
+
+        # Escalado cooperativo suave según cantidad de jugadores (1 -> 1.0x, 2 -> 1.35x, 4 -> 2.05x)
+        coop_hp_scale = 1.0 + 0.35 * max(0, len(self.player_list) - 1)
+        self.boss_encounter = BossEncounter(hp_scale=coop_hp_scale) if (room.is_boss_room and not room.cleared) else None
+        audio.play_music("bgm_boss" if room.is_boss_room else "bgm_dungeon")
 
         # Encontrar la puerta por la que entramos (opuesta a la dirección de movimiento)
         opposite = {"N": "S", "S": "N", "E": "W", "W": "E"}
@@ -137,7 +151,7 @@ class GameView(arcade.View):
             for idx, (sx, sy) in enumerate(room.enemy_spawns):
                 # Rotar o asignar aleatoriamente los roles tácticos
                 e_type = archetypes[idx % len(archetypes)] if len(room.enemy_spawns) >= 3 else random.choice(archetypes)
-                enemy = Enemy(sx, sy, enemy_type=e_type)
+                enemy = Enemy(sx, sy, enemy_type=e_type, hp_scale=coop_hp_scale)
                 self.enemy_list.append(enemy)
                 self.enemy_physics.append((enemy, arcade.PhysicsEngineSimple(enemy, room.wall_list)))
 
@@ -164,12 +178,14 @@ class GameView(arcade.View):
         player.trigger_attack_animation(0.18)
         if player.element == "caballero":
             attack = MeleeSlash(player, target_x, target_y, player.damage)
+            audio.play_sfx("melee", volume=0.45)
         else:
             attack = Spell(
                 player.center_x, player.center_y,
                 target_x, target_y,
                 SPELL_SPEED, player.spell_color, player.damage, player.element
             )
+            audio.play_sfx("spell", volume=0.38)
         self.spell_list.append(attack)
         player.reset_cooldown()
 
@@ -180,17 +196,28 @@ class GameView(arcade.View):
         player.trigger_attack_animation(0.28)
 
         el = player.element
+        room = self.dungeon.current_room
         if el == "naturaleza":
+            audio.play_sfx("heal", volume=0.55)
+            self.vfx.ring_burst(player.center_x, player.center_y, arcade.color.SPRING_GREEN, count=18, speed=175)
             for ally in self.player_list:
                 if math.hypot(ally.center_x - player.center_x, ally.center_y - player.center_y) <= HEAL_RADIUS:
+                    was_dead = not ally.is_alive
                     ally.heal(35)
+                    self.vfx.spawn_text(
+                        "¡REVIVIDO!" if was_dead else "+35 HP",
+                        ally.center_x, ally.top + 10, arcade.color.SPRING_GREEN, 12
+                    )
         elif el == "fuego":
+            audio.play_sfx("special", volume=0.5)
             big_spell = Spell(
                 player.center_x, player.center_y, target_x, target_y,
                 SPELL_SPEED * 0.85, arcade.color.GOLD, player.damage * 2, el, size=26
             )
             self.spell_list.append(big_spell)
+            self.vfx.burst(player.center_x, player.center_y, arcade.color.ORANGE_RED, count=10, speed=120)
         elif el == "oscuridad":
+            audio.play_sfx("special", volume=0.5)
             base_angle = math.atan2(target_y - player.center_y, target_x - player.center_x)
             for offset in (-0.25, 0, 0.25):
                 tx = player.center_x + math.cos(base_angle + offset) * 100
@@ -200,24 +227,29 @@ class GameView(arcade.View):
                     SPELL_SPEED * 1.3, arcade.color.MAGENTA, player.damage, el, size=12
                 )
                 self.spell_list.append(bolt)
+            self.vfx.burst(player.center_x, player.center_y, arcade.color.BLUE_VIOLET, count=10, speed=130)
         elif el == "rayo":
+            audio.play_sfx("special", volume=0.55)
+            self.vfx.ring_burst(player.center_x, player.center_y, arcade.color.YELLOW, count=20, speed=210)
+            self.vfx.add_shake(4.5, 0.16)
             for enemy in self.enemy_list:
-                dx = enemy.center_x - player.center_x
-                dy = enemy.center_y - player.center_y
-                dist = math.hypot(dx, dy)
+                dist = math.hypot(enemy.center_x - player.center_x, enemy.center_y - player.center_y)
                 if 0 < dist < 180:
-                    enemy.center_x += (dx / dist) * 70
-                    enemy.center_y += (dy / dist) * 70
+                    enemy.apply_knockback(player.center_x, player.center_y, 65, room.wall_list)
         elif el == "caballero":
+            audio.play_sfx("special", volume=0.6)
+            self.vfx.ring_burst(player.center_x, player.center_y, arcade.color.LIGHT_STEEL_BLUE, count=20, speed=190)
+            self.vfx.add_shake(5.5, 0.2)
             player.invuln_timer = 2.0
             for enemy in list(self.enemy_list):
-                dx = enemy.center_x - player.center_x
-                dy = enemy.center_y - player.center_y
-                dist = math.hypot(dx, dy)
+                dist = math.hypot(enemy.center_x - player.center_x, enemy.center_y - player.center_y)
                 if 0 < dist < 170:
-                    enemy.center_x += (dx / dist) * 85
-                    enemy.center_y += (dy / dist) * 85
-                    if enemy.apply_element_hit("caballero", 25):
+                    enemy.apply_knockback(player.center_x, player.center_y, 75, room.wall_list)
+                    died = enemy.apply_element_hit("caballero", 25)
+                    self.vfx.spawn_text(f"-{enemy.last_damage_taken}", enemy.center_x, enemy.top + 8, arcade.color.LIGHT_STEEL_BLUE, 12)
+                    if died:
+                        self.vfx.burst(enemy.center_x, enemy.center_y, arcade.color.CRIMSON, count=14, speed=160)
+                        audio.play_sfx("enemy_death", volume=0.45)
                         enemy.remove_from_sprite_lists()
                         self.enemies_defeated += 1
 
@@ -243,9 +275,21 @@ class GameView(arcade.View):
         if gold > 0:
             self.chests_opened += 1
             self.total_gold_earned += gold
+            audio.play_sfx("chest_open", volume=0.6)
+            self.vfx.ring_burst(room.chest.center_x, room.chest.center_y, arcade.color.GOLD, count=18, speed=150)
+            self.vfx.spawn_text(f"+{gold} ORO", room.chest.center_x, room.chest.top + 12, arcade.color.GOLD, 14, lifetime=1.1)
             self.reward_banner.show(message, duration=2.8, color=arcade.color.GOLD)
             return True
         return False
+
+    def _damage_player(self, player: AngelPlayer, amount: int, burst_color=arcade.color.RED_ORANGE, shake: float = 4.5):
+        dmg = player.take_damage(amount)
+        if dmg > 0:
+            audio.play_sfx("player_hit", volume=0.55)
+            self.vfx.burst(player.center_x, player.center_y, burst_color, count=10, speed=125)
+            self.vfx.spawn_text(f"-{dmg}", player.center_x, player.top + 10, arcade.color.RED_ORANGE, 13)
+            self.vfx.add_shake(shake, 0.18)
+        return dmg
 
     def _try_interact(self):
         room = self.dungeon.current_room
@@ -297,6 +341,11 @@ class GameView(arcade.View):
         self.clear()
         room = self.dungeon.current_room
 
+        # Cámara del mundo (con screen shake)
+        ox, oy = self.vfx.shake_offset
+        self.world_camera.position = (SCREEN_WIDTH / 2 + ox, SCREEN_HEIGHT / 2 + oy)
+        self.world_camera.use()
+
         # Dibujar elementos del mapa y decoración
         room.floor_list.draw()
         room.shadow_list.draw()
@@ -318,6 +367,7 @@ class GameView(arcade.View):
         self.spell_list.draw()
         self.companion_list.draw()
         self.player_list.draw()
+        self.vfx.draw()
 
         for player in self.player_list:
             player.draw_hp_bar()
@@ -329,6 +379,10 @@ class GameView(arcade.View):
         if room.shopkeeper:
             room.shopkeeper.draw_overlay(self.player_list)
 
+        # Cámara fija de UI (HUD sin temblor)
+        self.ui_camera.position = (SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2)
+        self.ui_camera.use()
+
         if room.is_boss_room:
             status = "JEFE FINAL"
         elif room.trap_configs:
@@ -338,8 +392,9 @@ class GameView(arcade.View):
         else:
             status = f"Enemigos: {len(self.enemy_list)}"
 
+        mute_tag = " [M:OFF]" if audio.muted else ""
         team_info = " | ".join([f"P{p.player_id}({p.element[:3].upper()}): {p.hp}HP {p.gold}g" for p in self.player_list])
-        self.hud_text.text = f"Sala {room.coords} ({status}) | {team_info}"
+        self.hud_text.text = f"Sala {room.coords} ({status}){mute_tag} | {team_info}"
         self.hud_text.draw()
         self.reward_banner.draw()
 
@@ -350,6 +405,7 @@ class GameView(arcade.View):
 
         room = self.dungeon.current_room
         self.reward_banner.update(delta_time)
+        self.vfx.update(delta_time)
         if self.interact_cooldown > 0:
             self.interact_cooldown = max(0.0, self.interact_cooldown - delta_time)
         self._update_inputs()
@@ -376,7 +432,7 @@ class GameView(arcade.View):
 
         # Actualizar Jefe Final
         if self.boss_encounter:
-            self.boss_encounter.update(delta_time, self.player_list)
+            self.boss_encounter.update(delta_time, self.player_list, vfx=self.vfx)
             for comp in self.companion_list:
                 comp.update_ai(delta_time, self.boss_encounter.tentacle_list)
             if self.boss_encounter.is_defeated:
@@ -402,7 +458,7 @@ class GameView(arcade.View):
 
             for player in self.player_list:
                 if player.is_alive and arcade.check_for_collision(e_proj, player):
-                    player.take_damage(e_proj.damage)
+                    self._damage_player(player, e_proj.damage)
                     e_proj.remove_from_sprite_lists()
                     break
 
@@ -412,15 +468,15 @@ class GameView(arcade.View):
                 continue
             if arcade.check_for_collision_with_list(player, self.crusher_list):
                 player.invuln_timer = 0
-                player.take_damage(9999)
+                self._damage_player(player, 9999, shake=9.0)
                 continue
             hit_arrows = arcade.check_for_collision_with_list(player, self.trap_projectile_list)
             if hit_arrows:
-                player.take_damage(hit_arrows[0].damage)
+                self._damage_player(player, hit_arrows[0].damage)
                 hit_arrows[0].remove_from_sprite_lists()
             hit_fb = arcade.check_for_collision_with_list(player, self.fireball_list)
             if hit_fb:
-                player.take_damage(hit_fb[0].damage)
+                self._damage_player(player, hit_fb[0].damage, burst_color=arcade.color.ORANGE, shake=6.0)
 
         # Enemigos con IA táctica (melee, flanker, ranged)
         for enemy, engine in list(self.enemy_physics):
@@ -442,7 +498,7 @@ class GameView(arcade.View):
 
         for player in self.player_list:
             if player.is_alive and arcade.check_for_collision_with_list(player, self.enemy_list):
-                player.take_damage(15)
+                self._damage_player(player, 15)
 
         # Colisiones de hechizos de los jugadores
         for spell in list(self.spell_list):
@@ -454,7 +510,21 @@ class GameView(arcade.View):
                         if enemy in spell.hit_targets:
                             continue
                         spell.hit_targets.add(enemy)
-                    if enemy.apply_element_hit(spell.element, spell.damage):
+                    died = enemy.apply_element_hit(spell.element, spell.damage)
+                    kb = 22 if spell.is_melee else 10
+                    enemy.apply_knockback(spell.center_x, spell.center_y, kb, room.wall_list)
+                    if enemy.last_reaction_triggered:
+                        audio.play_sfx("reaction", volume=0.58)
+                        self.vfx.ring_burst(enemy.center_x, enemy.center_y, arcade.color.GOLD, count=14, speed=170)
+                        self.vfx.spawn_text(f"-{enemy.last_damage_taken} {enemy.last_reaction_triggered}", enemy.center_x, enemy.top + 10, arcade.color.GOLD, 13)
+                        self.vfx.add_shake(4.5, 0.15)
+                    else:
+                        audio.play_sfx("hit", volume=0.4)
+                        self.vfx.burst(enemy.center_x, enemy.center_y, spell.spell_color, count=7, speed=110, size=10)
+                        self.vfx.spawn_text(f"-{enemy.last_damage_taken}", enemy.center_x, enemy.top + 8, arcade.color.WHITE, 11)
+                    if died:
+                        audio.play_sfx("enemy_death", volume=0.45)
+                        self.vfx.burst(enemy.center_x, enemy.center_y, arcade.color.CRIMSON, count=16, speed=165, size=14)
                         enemy.remove_from_sprite_lists()
                         self.enemies_defeated += 1
                 if not spell.is_melee:
@@ -466,7 +536,17 @@ class GameView(arcade.View):
                     if not spell.is_melee or self.boss_encounter.boss not in spell.hit_targets:
                         if spell.is_melee:
                             spell.hit_targets.add(self.boss_encounter.boss)
-                        self.boss_encounter.boss.apply_element_hit(spell.element, spell.damage)
+                        boss = self.boss_encounter.boss
+                        boss.apply_element_hit(spell.element, spell.damage)
+                        if boss.last_reaction_triggered:
+                            audio.play_sfx("reaction", volume=0.6)
+                            self.vfx.ring_burst(spell.center_x, spell.center_y, arcade.color.GOLD, count=16, speed=180)
+                            self.vfx.spawn_text(f"-{boss.last_damage_taken} {boss.last_reaction_triggered}", spell.center_x, spell.center_y + 16, arcade.color.GOLD, 14)
+                            self.vfx.add_shake(5.0, 0.18)
+                        else:
+                            audio.play_sfx("hit", volume=0.4)
+                            self.vfx.burst(spell.center_x, spell.center_y, spell.spell_color, count=8, speed=120, size=11)
+                            self.vfx.spawn_text(f"-{boss.last_damage_taken}", spell.center_x, spell.center_y + 12, arcade.color.YELLOW, 12)
                     if not spell.is_melee:
                         spell.remove_from_sprite_lists()
                         continue
@@ -478,7 +558,11 @@ class GameView(arcade.View):
                             if t in spell.hit_targets:
                                 continue
                             spell.hit_targets.add(t)
-                        if t.apply_element_hit(spell.element, spell.damage):
+                        died = t.apply_element_hit(spell.element, spell.damage)
+                        audio.play_sfx("hit", volume=0.35)
+                        self.vfx.burst(t.center_x, t.center_y, arcade.color.DODGER_BLUE, count=8, speed=120)
+                        if died:
+                            audio.play_sfx("enemy_death", volume=0.4)
                             t.remove_from_sprite_lists()
                     if not spell.is_melee:
                         spell.remove_from_sprite_lists()
@@ -490,11 +574,14 @@ class GameView(arcade.View):
                     spell.center_x < 0 or spell.center_x > SCREEN_WIDTH or
                     spell.center_y < 0 or spell.center_y > SCREEN_HEIGHT
                 ):
+                    if hit_walls:
+                        self.vfx.burst(spell.center_x, spell.center_y, spell.spell_color, count=5, speed=85, size=8, lifetime=0.22)
                     spell.remove_from_sprite_lists()
 
         # Desbloquear puertas y cofre en salas normales
         if not room.cleared and not room.is_boss_room and len(self.enemy_list) == 0:
             room.unlock_doors()
+            audio.play_sfx("door_unlock", volume=0.55)
             if room.chest and room.chest.state == "closed":
                 self.reward_banner.show("¡Sala limpia! El cofre del tesoro se ha desbloqueado", duration=2.2, color=arcade.color.LIME_GREEN)
             if all(r.cleared for r in self.dungeon.rooms.values()):
@@ -531,6 +618,13 @@ class GameView(arcade.View):
             self._use_special_ability(self.player_list[0], self.mouse_x, self.mouse_y)
         elif key in (arcade.key.E, arcade.key.RSHIFT):
             self._try_interact()
+        elif key == arcade.key.M:
+            muted = audio.toggle_mute()
+            self.reward_banner.show(
+                "Audio silenciado (M)" if muted else "Audio activado (M)",
+                duration=1.6,
+                color=arcade.color.LIGHT_GRAY if muted else arcade.color.LIME_GREEN,
+            )
 
         for player in self.player_list:
             if player.input_type == "kb2":

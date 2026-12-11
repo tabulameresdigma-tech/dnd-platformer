@@ -137,9 +137,9 @@ class AngelPlayer(AnimatedSprite):
     def reset_special_cooldown(self):
         self.special_timer = self.special_cooldown_duration
 
-    def take_damage(self, amount: int):
+    def take_damage(self, amount: int) -> int:
         if not self.is_alive or self.invuln_timer > 0:
-            return
+            return 0
         # El Caballero de la Muerte reduce el daño recibido en un 40%
         if self.element == "caballero":
             amount = max(1, int(amount * 0.6))
@@ -148,6 +148,7 @@ class AngelPlayer(AnimatedSprite):
         self.trigger_hit_flash()
         if not self.is_alive:
             self.alpha = 80
+        return amount
 
     def heal(self, amount: int):
         if not self.is_alive:

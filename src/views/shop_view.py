@@ -1,4 +1,5 @@
 import arcade
+from src.audio import audio
 from src.config import (
     SCREEN_WIDTH,
     SCREEN_HEIGHT,
@@ -117,6 +118,8 @@ class ShopView(arcade.View):
     def _buy_selected(self):
         up = SHOP_UPGRADES[self.selected_item_idx]
         ok, msg = self.active_player.buy_upgrade(up, all_players=self.players)
+        if ok:
+            audio.play_sfx("shop_buy")
         self._set_feedback(msg, ok)
 
     def _close_shop(self):

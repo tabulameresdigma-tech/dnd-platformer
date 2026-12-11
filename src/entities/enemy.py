@@ -23,7 +23,7 @@ class EnemyProjectile(arcade.Sprite):
 
 class Enemy(AnimatedSprite):
     """Enemigo con arquetipos tácticos (melee, flanker, ranged) y estados elementales."""
-    def __init__(self, x: float, y: float, enemy_type: str = "melee"):
+    def __init__(self, x: float, y: float, enemy_type: str = "melee", hp_scale: float = 1.0):
         if enemy_type == "melee":
             fallback_color = arcade.color.CRIMSON
         elif enemy_type == "flanker":
@@ -41,10 +41,13 @@ class Enemy(AnimatedSprite):
         self.center_x = x
         self.center_y = y
 
-        self.hp = 60
-        self.max_hp = 60
+        scaled_hp = max(30, int(round(60 * hp_scale)))
+        self.hp = scaled_hp
+        self.max_hp = scaled_hp
         self.speed = 1.8
         self.enemy_type = enemy_type
+        self.last_damage_taken = 0
+        self.last_reaction_triggered = ""
 
         # Control de ataques a distancia para arquetipos 'ranged'
         self.shoot_cooldown = 0.0
@@ -85,22 +88,26 @@ class Enemy(AnimatedSprite):
 
     def apply_element_hit(self, element: str, damage: int) -> bool:
         final_damage = damage
+        self.last_reaction_triggered = ""
 
         if self.status == "enredado" and element == "fuego":
             final_damage += 30
             self.status = "quemado"
             self.status_timer = 3.0
             self.burn_tick = 0.0
+            self.last_reaction_triggered = "¡INCENDIO!"
             self._show_reaction("¡INCENDIO! +30")
         elif self.status == "maldito" and element == "rayo":
             final_damage *= 2
             self.status = None
             self.status_timer = 0.0
+            self.last_reaction_triggered = "¡TORMENTA!"
             self._show_reaction("¡TORMENTA! x2")
         elif self.status == "quemado" and element == "oscuridad":
             final_damage += 25
             self.status = None
             self.status_timer = 0.0
+            self.last_reaction_triggered = "¡ECLIPSE!"
             self._show_reaction("¡ECLIPSE! +25")
         else:
             if element == "naturaleza":
@@ -114,9 +121,26 @@ class Enemy(AnimatedSprite):
                 self.status = "maldito"
                 self.status_timer = 3.5
 
+        self.last_damage_taken = final_damage
         self.hp = max(0, self.hp - final_damage)
         self.trigger_hit_flash()
         return self.hp <= 0
+
+    def apply_knockback(self, from_x: float, from_y: float, strength: float, wall_list: arcade.SpriteList):
+        """Empuje físico suave que respeta los muros de la sala."""
+        dx = self.center_x - from_x
+        dy = self.center_y - from_y
+        dist = math.hypot(dx, dy)
+        if dist < 1e-4:
+            return
+        nx, ny = dx / dist, dy / dist
+        orig_x, orig_y = self.center_x, self.center_y
+        self.center_x += nx * strength
+        if arcade.check_for_collision_with_list(self, wall_list):
+            self.center_x = orig_x
+        self.center_y += ny * strength
+        if arcade.check_for_collision_with_list(self, wall_list):
+            self.center_y = orig_y
 
     def chase_or_tactics(
         self,
