@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+from pathlib import PurePosixPath
 from PyInstaller.utils.hooks import collect_all
 
 datas = [("assets", "assets")]
@@ -23,6 +24,49 @@ a = Analysis(
     excludes=[],
     noarchive=False,
 )
+
+
+def _normalize_dest(dest: str) -> str:
+    return PurePosixPath(dest.replace("\\", "/")).as_posix()
+
+
+def _clean_toc(toc):
+    """Elimina el entry roto arcade/VERSION/VERSION del hook de Arcade y deduplica rutas."""
+    cleaned = []
+    seen = set()
+    for entry in toc:
+        dest = _normalize_dest(entry[0])
+        dest_lower = dest.lower()
+        # Bug conocido en arcade/__pyinstaller/hook-arcade.py:
+        # agrega (arcade/VERSION, "./arcade/VERSION"), creando arcade/VERSION/VERSION
+        # que colisiona con el archivo arcade/VERSION al extraer en modo --onefile.
+        if dest_lower == "arcade/version/version" or dest_lower.startswith("arcade/version/"):
+            continue
+        if dest_lower in seen:
+            continue
+        seen.add(dest_lower)
+        cleaned.append(entry)
+    return cleaned
+
+
+a.datas = _clean_toc(a.datas)
+a.binaries = _clean_toc(a.binaries)
+
+# Verificación en tiempo de compilación: garantiza cero colisiones archivo vs carpeta.
+_all_paths = {
+    _normalize_dest(entry[0]).lower()
+    for entry in (list(a.datas) + list(a.binaries))
+}
+_all_dirs = set()
+for _p in _all_paths:
+    _parts = PurePosixPath(_p).parts
+    for _i in range(1, len(_parts)):
+        _all_dirs.add("/".join(_parts[:_i]))
+_collisions = sorted(_all_paths & _all_dirs)
+if _collisions:
+    raise RuntimeError(f"Colisión archivo/carpeta en TOC de PyInstaller: {_collisions}")
+if "arcade/version" not in _all_paths:
+    raise RuntimeError("Falta el archivo 'arcade/VERSION' en a.datas.")
 
 pyz = PYZ(a.pure)
 

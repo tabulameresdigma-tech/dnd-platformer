@@ -1,5 +1,14 @@
 import math
+import os
 import random
+import sys
+
+# En ejecutables --onefile sin consola en Windows, stdout/stderr pueden ser None.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 import arcade
 from src.config import (
     SCREEN_WIDTH,
