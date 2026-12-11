@@ -3,10 +3,11 @@ import arcade
 from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, ANGEL_CLASSES, CLASS_KEYS, COLOR_FLOOR, CONTROLLER_DEADZONE
 
 CLASS_ART_PATHS = {
-    "fuego": "assets/sprites/mago_fuego.png",
-    "oscuridad": "assets/sprites/maga_oscuridad.png",
-    "naturaleza": "assets/sprites/maga_naturaleza.png",
-    "caballero": "assets/sprites/caballero_muerte.png",
+    "fuego": "assets/portraits/mago_fuego.png",
+    "oscuridad": "assets/portraits/maga_oscuridad.png",
+    "naturaleza": "assets/portraits/maga_naturaleza.png",
+    "rayo": "assets/portraits/mago_rayo.png",
+    "caballero": "assets/portraits/caballero_muerte.png",
 }
 
 CLASS_DISPLAY_NAMES = {

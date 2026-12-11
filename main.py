@@ -160,6 +160,8 @@ class GameView(arcade.View):
     def _shoot_spell(self, player: AngelPlayer, target_x: float, target_y: float):
         if not player.can_shoot():
             return
+        player.facing_right = target_x >= player.center_x
+        player.trigger_attack_animation(0.18)
         if player.element == "caballero":
             attack = MeleeSlash(player, target_x, target_y, player.damage)
         else:
@@ -174,6 +176,8 @@ class GameView(arcade.View):
     def _use_special_ability(self, player: AngelPlayer, target_x: float, target_y: float):
         if not player.can_use_special():
             return
+        player.facing_right = target_x >= player.center_x
+        player.trigger_attack_animation(0.28)
 
         el = player.element
         if el == "naturaleza":

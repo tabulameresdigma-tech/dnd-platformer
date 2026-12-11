@@ -21,11 +21,14 @@ _DOOR_OPEN_TEX = None
 
 
 def _load_transparent_texture(path):
-    """Carga una imagen y convierte su fondo blanco en transparente automáticamente."""
+    """Carga una textura RGBA ya optimizada o remueve fondo blanco si es RGB."""
     if not os.path.exists(path):
         return None
     try:
-        pil_img = Image.open(path).convert("RGBA")
+        pil_img = Image.open(path)
+        if pil_img.mode == "RGBA":
+            return arcade.load_texture(path)
+        pil_img = pil_img.convert("RGBA")
         data = pil_img.getdata()
         new_data = []
         for item in data:

@@ -2,6 +2,7 @@ import math
 import random
 import arcade
 from src.config import SCREEN_WIDTH, SCREEN_HEIGHT
+from src.graphics.animation import AnimatedSprite
 
 
 class SafeZoneBlock(arcade.SpriteSolidColor):
@@ -79,10 +80,15 @@ class ExplosionZone:
             arcade.draw_circle_filled(self.x, self.y, self.radius, (255, 80, 20, 200))
 
 
-class LevelBoss(arcade.SpriteSolidColor):
-    """Jefe amarillo grande en la parte superior del mapa."""
+class LevelBoss(AnimatedSprite):
+    """Jefe final de la mazmorra en la parte superior de la sala."""
     def __init__(self):
-        super().__init__(width=130, height=110, color=arcade.color.GOLD)
+        super().__init__(
+            sprite_dir="assets/sprites/boss",
+            display_size=128,
+            hitbox_size=96,
+            fallback_color=arcade.color.GOLD,
+        )
         self.center_x = SCREEN_WIDTH / 2
         self.center_y = SCREEN_HEIGHT - 115
         self.max_hp = 650
@@ -125,6 +131,7 @@ class LevelBoss(arcade.SpriteSolidColor):
                 self.status_timer = 3.5
 
         self.hp = max(0, self.hp - final_damage)
+        self.trigger_hit_flash()
         return self.hp <= 0
 
     def _show_reaction(self, text: str):
@@ -145,6 +152,7 @@ class LevelBoss(arcade.SpriteSolidColor):
                         return True
             if self.status_timer <= 0:
                 self.status = None
+        self.update_animation(delta_time)
         return False
 
     def draw_hp_bar(self):

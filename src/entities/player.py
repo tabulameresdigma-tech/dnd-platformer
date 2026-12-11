@@ -1,12 +1,18 @@
 import math
 import arcade
 from src.config import ANGEL_CLASSES, SPELL_COOLDOWN, SPECIAL_COOLDOWN
+from src.graphics.animation import AnimatedSprite
 
 
-class AngelPlayer(arcade.SpriteSolidColor):
+class AngelPlayer(AnimatedSprite):
     def __init__(self, player_id: int, element: str = "fuego", x: float = 480, y: float = 270):
         stats = ANGEL_CLASSES[element]
-        super().__init__(width=32, height=32, color=stats["color"])
+        super().__init__(
+            sprite_dir=f"assets/sprites/players/{element}",
+            display_size=54,
+            hitbox_size=28,
+            fallback_color=stats["color"],
+        )
 
         self.player_id = player_id
         self.element = element
@@ -139,6 +145,7 @@ class AngelPlayer(arcade.SpriteSolidColor):
             amount = max(1, int(amount * 0.6))
         self.hp = max(0, self.hp - amount)
         self.invuln_timer = 0.8
+        self.trigger_hit_flash()
         if not self.is_alive:
             self.alpha = 80
 
@@ -157,6 +164,7 @@ class AngelPlayer(arcade.SpriteSolidColor):
             self.special_timer -= delta_time
         if self.invuln_timer > 0:
             self.invuln_timer -= delta_time
+        self.update_animation(delta_time)
 
     def draw_hp_bar(self):
         bar_width = 40

@@ -1,5 +1,6 @@
 import math
 import arcade
+from src.graphics.animation import AnimatedSprite
 
 
 class EnemyProjectile(arcade.Sprite):
@@ -20,21 +21,22 @@ class EnemyProjectile(arcade.Sprite):
         self.center_y += self.change_y
 
 
-class Enemy(arcade.Sprite):
+class Enemy(AnimatedSprite):
     """Enemigo con arquetipos tácticos (melee, flanker, ranged) y estados elementales."""
     def __init__(self, x: float, y: float, enemy_type: str = "melee"):
-        super().__init__()
-        self.width = 36
-        self.height = 36
-
         if enemy_type == "melee":
-            self.color = arcade.color.CRIMSON
+            fallback_color = arcade.color.CRIMSON
         elif enemy_type == "flanker":
-            self.color = arcade.color.DARK_ORANGE
+            fallback_color = arcade.color.DARK_ORANGE
         else:  # ranged
-            self.color = arcade.color.PURPLE
+            fallback_color = arcade.color.PURPLE
 
-        self.texture = arcade.make_soft_square_texture(36, self.color)
+        super().__init__(
+            sprite_dir=f"assets/sprites/enemies/{enemy_type}",
+            display_size=50,
+            hitbox_size=30,
+            fallback_color=fallback_color,
+        )
 
         self.center_x = x
         self.center_y = y
@@ -72,11 +74,13 @@ class Enemy(arcade.Sprite):
                 if self.burn_tick >= 0.5:
                     self.burn_tick = 0.0
                     self.hp = max(0, self.hp - 5)
+                    self.trigger_hit_flash(0.1)
                     if self.hp <= 0:
                         return True
             if self.status_timer <= 0:
                 self.status = None
                 self.burn_tick = 0.0
+        self.update_animation(delta_time)
         return self.hp <= 0
 
     def apply_element_hit(self, element: str, damage: int) -> bool:
@@ -111,6 +115,7 @@ class Enemy(arcade.Sprite):
                 self.status_timer = 3.5
 
         self.hp = max(0, self.hp - final_damage)
+        self.trigger_hit_flash()
         return self.hp <= 0
 
     def chase_or_tactics(
@@ -160,15 +165,17 @@ class Enemy(arcade.Sprite):
                 if self.shoot_cooldown <= 0 and enemy_projectiles is not None:
                     enemy_projectiles.append(EnemyProjectile(self.center_x, self.center_y, target_x, target_y))
                     self.shoot_cooldown = self.shoot_interval
+                    self.facing_right = target_x >= self.center_x
+                    self.trigger_attack_animation(0.22)
 
         # El desplazamiento real lo aplica PhysicsEngineSimple (engine.update())
         # para evitar doble velocidad y respetar colisiones con muros.
 
     def draw_hp_bar(self):
-        bar_width = 32
+        bar_width = 34
         bar_height = 5
         cx = self.center_x
-        cy = self.center_y + 26
+        cy = self.top + 6
 
         arcade.draw_lbwh_rectangle_filled(
             cx - bar_width / 2,
