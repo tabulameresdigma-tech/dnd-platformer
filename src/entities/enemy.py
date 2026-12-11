@@ -23,7 +23,16 @@ class EnemyProjectile(arcade.Sprite):
 
 class Enemy(AnimatedSprite):
     """Enemigo con arquetipos tácticos (melee, flanker, ranged) y estados elementales."""
-    def __init__(self, x: float, y: float, enemy_type: str = "melee", hp_scale: float = 1.0):
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        enemy_type: str = "melee",
+        hp_scale: float = 1.0,
+        damage_scale: float = 1.0,
+        speed_scale: float = 1.0,
+        proj_speed_scale: float = 1.0,
+    ):
         if enemy_type == "melee":
             fallback_color = arcade.color.CRIMSON
         elif enemy_type == "flanker":
@@ -44,14 +53,17 @@ class Enemy(AnimatedSprite):
         scaled_hp = max(30, int(round(60 * hp_scale)))
         self.hp = scaled_hp
         self.max_hp = scaled_hp
-        self.speed = 1.8
+        self.speed = round(1.8 * speed_scale, 2)
+        self.contact_damage = max(10, int(round(15 * damage_scale)))
+        self.proj_damage = max(8, int(round(12 * damage_scale)))
+        self.proj_speed = round(3.2 * proj_speed_scale, 2)
         self.enemy_type = enemy_type
         self.last_damage_taken = 0
         self.last_reaction_triggered = ""
 
         # Control de ataques a distancia para arquetipos 'ranged'
         self.shoot_cooldown = 0.0
-        self.shoot_interval = 2.2
+        self.shoot_interval = max(1.1, round(2.2 / max(1.0, speed_scale), 2))
 
         # Estados y reacciones elementales (unificados con el Jefe)
         self.status: str | None = None
@@ -187,7 +199,16 @@ class Enemy(AnimatedSprite):
                 self.change_x = 0
                 self.change_y = 0
                 if self.shoot_cooldown <= 0 and enemy_projectiles is not None:
-                    enemy_projectiles.append(EnemyProjectile(self.center_x, self.center_y, target_x, target_y))
+                    enemy_projectiles.append(
+                        EnemyProjectile(
+                            self.center_x,
+                            self.center_y,
+                            target_x,
+                            target_y,
+                            speed=self.proj_speed,
+                            damage=self.proj_damage,
+                        )
+                    )
                     self.shoot_cooldown = self.shoot_interval
                     self.facing_right = target_x >= self.center_x
                     self.trigger_attack_animation(0.22)

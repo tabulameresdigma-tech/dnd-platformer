@@ -42,20 +42,40 @@ class ArrowProjectile(arcade.SpriteSolidColor):
 
 class ArrowTrap(arcade.SpriteSolidColor):
     """Caja fija que dispara flechas en una sola dirección cada cierto tiempo."""
-    def __init__(self, x: float, y: float, dx: float = 0, dy: float = -1, interval: float = 1.6):
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        dx: float = 0,
+        dy: float = -1,
+        interval: float = 1.6,
+        speed: float = 6.5,
+        damage: int = 20,
+    ):
         super().__init__(width=32, height=32, color=arcade.color.MAROON)
         self.center_x = x
         self.center_y = y
         self.dx = dx
         self.dy = dy
         self.interval = interval
+        self.arrow_speed = speed
+        self.arrow_damage = damage
         self.timer = interval * 0.5  # Dispara pronto al entrar
 
     def update_trap(self, delta_time: float, projectile_list: arcade.SpriteList):
         self.timer -= delta_time
         if self.timer <= 0:
             self.timer = self.interval
-            arrow = ArrowProjectile(self.center_x, self.center_y - 16, self.dx, self.dy)
+            offset_x = self.dx * 16
+            offset_y = self.dy * 16
+            arrow = ArrowProjectile(
+                self.center_x + offset_x,
+                self.center_y + offset_y,
+                self.dx,
+                self.dy,
+                speed=self.arrow_speed,
+                damage=self.arrow_damage,
+            )
             projectile_list.append(arrow)
 
 

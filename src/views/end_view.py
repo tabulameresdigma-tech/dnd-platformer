@@ -24,17 +24,19 @@ class EndGameView(arcade.View):
             bold=True,
         )
 
+        stage = stats.get("stage", 1)
         chests_opened = stats.get("chests_opened", 0)
         total_chests = stats.get("total_chests", 0)
         gold_earned = stats.get("gold_earned", 0)
 
         self.rooms_text = arcade.Text(
-            f"Salas limpiadas: {stats['rooms_cleared']} / {stats['total_rooms']}",
+            f"Nivel alcanzado en la Tumba de Tabula: {stage}   |   Salas limpiadas (piso): {stats['rooms_cleared']} / {stats['total_rooms']}",
             SCREEN_WIDTH / 2,
             SCREEN_HEIGHT / 2 + 65,
-            arcade.color.WHITE,
-            17,
+            arcade.color.CYAN,
+            16,
             anchor_x="center",
+            bold=True,
         )
         self.enemies_text = arcade.Text(
             f"Enemigos derrotados: {stats['enemies_defeated']}",

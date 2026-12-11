@@ -1,7 +1,7 @@
 import os
 import arcade
 from src.audio import audio
-from src.config import SCREEN_WIDTH, SCREEN_HEIGHT
+from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_intro
 
 _ICON_CACHE: dict[str, arcade.Texture | None] = {}
 
@@ -74,7 +74,7 @@ class GameHUD:
     def draw(self, players: arcade.SpriteList, dungeon, enemy_count: int):
         self._draw_player_cards(players)
         self._draw_minimap(dungeon)
-        self._draw_status_pill(dungeon.current_room, enemy_count)
+        self._draw_status_pill(dungeon, dungeon.current_room, enemy_count)
 
     def _draw_player_cards(self, players: arcade.SpriteList):
         for idx, p in enumerate(players):
@@ -143,6 +143,7 @@ class GameHUD:
         mx, my, mw, mh = self.map_x, self.map_y, self.map_w, self.map_h
         arcade.draw_lbwh_rectangle_filled(mx, my, mw, mh, (16, 14, 24, 215))
         arcade.draw_lbwh_rectangle_outline(mx, my, mw, mh, (110, 100, 140, 220), 1.5)
+        self.map_title.text = f"MAPA · NV {dungeon.stage}"
         self.map_title.draw()
 
         rooms = dungeon.rooms
@@ -238,7 +239,7 @@ class GameHUD:
             if is_current:
                 arcade.draw_circle_filled(rx + rw / 2, ry + rh / 2, 3.0, arcade.color.WHITE)
 
-    def _draw_status_pill(self, room, enemy_count: int):
+    def _draw_status_pill(self, dungeon, room, enemy_count: int):
         if room.is_boss_room:
             status = "JEFE FINAL"
         elif room.shopkeeper is not None:
@@ -251,8 +252,64 @@ class GameHUD:
             status = f"Enemigos: {enemy_count}"
 
         audio_txt = "OFF" if audio.muted else "ON"
-        self.room_status_text.text = f"Sala {room.coords} · {status}  |  ESC Pausa · M:{audio_txt}"
+        self.room_status_text.text = f"Nv{dungeon.stage} {room.coords} · {status} | ESC · M:{audio_txt}"
 
-        pill_w = min(265, max(210, len(self.room_status_text.text) * 5.6))
+        pill_w = min(285, max(220, len(self.room_status_text.text) * 5.6))
         arcade.draw_lbwh_rectangle_filled(SCREEN_WIDTH - pill_w - 6, 7, pill_w, 21, (16, 14, 24, 195))
         self.room_status_text.draw()
+
+
+class StageWelcomeOverlay:
+    """Cartel temático de bienvenida a cada nivel de la Tumba de Tabula."""
+
+    def __init__(self):
+        self.timer = 0.0
+        self.duration = 4.2
+        self.title_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            SCREEN_HEIGHT * 0.64,
+            arcade.color.GOLD,
+            17,
+            anchor_x="center",
+            bold=True,
+        )
+        self.phrase_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            SCREEN_HEIGHT * 0.58,
+            arcade.color.WHITE,
+            11,
+            anchor_x="center",
+        )
+
+    def show(self, stage: int, duration: float = 4.2):
+        title, phrase = get_stage_intro(stage)
+        self.title_label.text = title
+        self.phrase_label.text = phrase
+        self.duration = duration
+        self.timer = duration
+
+    def update(self, delta_time: float):
+        if self.timer > 0:
+            self.timer = max(0.0, self.timer - delta_time)
+
+    def draw(self):
+        if self.timer <= 0:
+            return
+        alpha_ratio = min(1.0, self.timer / 0.9)
+        bg_alpha = int(205 * alpha_ratio)
+        txt_alpha = int(255 * alpha_ratio)
+
+        box_w = 740
+        box_h = 74
+        left = SCREEN_WIDTH / 2 - box_w / 2
+        bottom = SCREEN_HEIGHT * 0.55
+
+        arcade.draw_lbwh_rectangle_filled(left, bottom, box_w, box_h, (18, 14, 28, bg_alpha))
+        arcade.draw_lbwh_rectangle_outline(left, bottom, box_w, box_h, (240, 196, 68, txt_alpha), 2)
+
+        self.title_label.color = (255, 215, 0, txt_alpha)
+        self.phrase_label.color = (240, 236, 250, txt_alpha)
+        self.title_label.draw()
+        self.phrase_label.draw()
