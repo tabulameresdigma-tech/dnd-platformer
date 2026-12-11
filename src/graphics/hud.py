@@ -42,6 +42,7 @@ class GameHUD:
                 "header": arcade.Text("", x + 42, y + 29, arcade.color.WHITE, 9, bold=True),
                 "gold": arcade.Text("", x + self.card_w - 6, y + 29, arcade.color.GOLD, 9, anchor_x="right", bold=True),
                 "hp_txt": arcade.Text("", x + 42, y + 17, arcade.color.WHITE, 8),
+                "pot_txt": arcade.Text("", x + self.card_w - 6, y + 16, arcade.color.WHITE, 8, anchor_x="right", bold=True),
                 "cd_txt": arcade.Text("", x + self.card_w - 6, y + 5, arcade.color.CYAN, 7, anchor_x="right", bold=True),
             })
 
@@ -106,23 +107,36 @@ class GameHUD:
             w["gold"].text = f"{p.gold}g"
             w["gold"].draw()
 
-            # Barra de HP
+            # Barra de HP + indicador de pociones a la derecha
             bar_x = x + 42
             bar_w = self.card_w - 48
+            hp_bar_w = bar_w - 30
             hp_y = y + 16
             hp_h = 8
             hp_ratio = max(0.0, min(1.0, p.hp / max(1, p.max_hp)))
-            arcade.draw_lbwh_rectangle_filled(bar_x, hp_y, bar_w, hp_h, (60, 20, 28, 255))
+            arcade.draw_lbwh_rectangle_filled(bar_x, hp_y, hp_bar_w, hp_h, (60, 20, 28, 255))
             if hp_ratio > 0:
-                hp_col = arcade.color.LIME_GREEN if hp_ratio > 0.5 else (
-                    arcade.color.GOLD if hp_ratio > 0.25 else arcade.color.RED_ORANGE
+                hp_col = arcade.color.GOLD if getattr(p, "is_shield_blocking", False) else (
+                    arcade.color.LIME_GREEN if hp_ratio > 0.5 else (
+                        arcade.color.GOLD if hp_ratio > 0.25 else arcade.color.RED_ORANGE
+                    )
                 )
-                arcade.draw_lbwh_rectangle_filled(bar_x, hp_y, bar_w * hp_ratio, hp_h, hp_col)
+                arcade.draw_lbwh_rectangle_filled(bar_x, hp_y, hp_bar_w * hp_ratio, hp_h, hp_col)
 
             w["hp_txt"].text = f"{p.hp}/{p.max_hp}"
             w["hp_txt"].x = bar_x + 3
             w["hp_txt"].y = hp_y + 1
             w["hp_txt"].draw()
+
+            # Mini-frasco de poción + cantidad (0..3) junto a la barra de vida
+            flask_x = bar_x + hp_bar_w + 8
+            flask_y = hp_y + 4
+            has_pot = p.potions > 0
+            arcade.draw_circle_filled(flask_x, flask_y, 3.8, arcade.color.CRIMSON if has_pot else (75, 65, 80, 220))
+            arcade.draw_lbwh_rectangle_filled(flask_x - 1.5, flask_y + 3.0, 3.0, 2.2, arcade.color.LIGHT_GRAY)
+            w["pot_txt"].text = f"x{p.potions}"
+            w["pot_txt"].color = arcade.color.SALMON if has_pot else arcade.color.GRAY
+            w["pot_txt"].draw()
 
             # Barra de cooldown de habilidad especial
             cd_y = y + 5

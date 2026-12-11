@@ -135,6 +135,15 @@ def _get_big_portal_texture() -> arcade.Texture:
     return tex
 
 
+def _notify_shield_block(player, vfx=None):
+    if getattr(player, "was_last_hit_blocked", False) and getattr(player, "block_feedback_cooldown", 0.0) <= 0:
+        player.block_feedback_cooldown = 0.35
+        audio.play_sfx("hit", volume=0.38)
+        if vfx:
+            vfx.burst(player.center_x, player.center_y, arcade.color.CYAN, count=8, speed=125, size=10)
+            vfx.spawn_text("¡BLOQUEADO!", player.center_x, player.top + 12, arcade.color.CYAN, 11)
+
+
 class SafeZoneBlock(arcade.Sprite):
     """Escudo rúnico protector que se desgasta con cada Rayo Global del Jefe hasta romperse."""
     def __init__(self, x: float, y: float, max_durability: int = 3):
@@ -284,6 +293,8 @@ class BossTentacle(arcade.Sprite):
                         vfx.burst(p.center_x, p.center_y, arcade.color.DODGER_BLUE, count=10, speed=130)
                         vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 13)
                         vfx.add_shake(4.5, 0.16)
+                else:
+                    _notify_shield_block(p, vfx)
 
         if self.can_cast:
             self.spell_timer -= delta_time
@@ -409,6 +420,8 @@ class ExplosionZone:
                             audio.play_sfx("player_hit")
                             if vfx:
                                 vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 13)
+                        else:
+                            _notify_shield_block(p, vfx)
         else:
             self.flash_timer -= delta_time
             if self.flash_timer <= 0:
@@ -733,6 +746,8 @@ class BossEncounter:
                         audio.play_sfx("player_hit")
                         if vfx:
                             vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.RED_ORANGE, 14)
+                    else:
+                        _notify_shield_block(p, vfx)
 
             # Desgastar cada escudo en 1 punto; los que llegan a 0 desaparecen
             for zone in list(self.safe_zones):
@@ -767,6 +782,8 @@ class BossEncounter:
                             vfx.burst(p.center_x, p.center_y, arcade.color.MAGENTA, count=8, speed=115)
                             vfx.spawn_text(f"-{dmg}", p.center_x, p.top + 10, arcade.color.MAGENTA, 13)
                             vfx.add_shake(4.0, 0.14)
+                    else:
+                        _notify_shield_block(p, vfx)
                     bolt.remove_from_sprite_lists()
                     break
 

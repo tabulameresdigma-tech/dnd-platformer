@@ -5,6 +5,8 @@ from src.config import (
     SCREEN_HEIGHT,
     SHOP_UPGRADES,
     CONTROLLER_DEADZONE,
+    MAX_POTIONS,
+    MAX_POTIONS_PER_STAGE,
 )
 
 
@@ -146,9 +148,9 @@ class ShopView(arcade.View):
         # Stats del jugador seleccionado
         ap = self.active_player
         self.stats_text.text = (
-            f"Jugador {ap.player_id} ({ap.element.upper()} · {ap.rol})   |   "
-            f"HP: {ap.hp}/{ap.max_hp}   |   DMG: {ap.damage}   |   "
-            f"VEL: {ap.move_speed:.1f}   |   CD Especial: {ap.special_cooldown_duration:.2f}s   |   "
+            f"Jugador {ap.player_id} ({ap.element.upper()})  |  "
+            f"HP: {ap.hp}/{ap.max_hp}  |  DMG: {ap.damage}  |  "
+            f"VEL: {ap.move_speed:.1f}  |  Pociones: {ap.potions}/{MAX_POTIONS}  |  "
             f"Oro: {ap.gold}"
         )
         self.stats_text.draw()
@@ -170,7 +172,10 @@ class ShopView(arcade.View):
             texts["name"].draw()
             texts["desc"].draw()
 
-            if up.get("repeatable", False):
+            if up["id"] == "heal":
+                texts["level"].text = f"Inv {ap.potions}/{MAX_POTIONS} · Nv {ap.potions_bought_this_stage}/{MAX_POTIONS_PER_STAGE}"
+                texts["level"].color = arcade.color.ORANGE_RED if cost is None else arcade.color.SPRING_GREEN
+            elif up.get("repeatable", False):
                 texts["level"].text = "Consumible"
                 texts["level"].color = arcade.color.SPRING_GREEN
             else:
@@ -181,8 +186,12 @@ class ShopView(arcade.View):
             texts["level"].draw()
 
             if cost is None:
-                texts["cost"].text = "LISTO"
-                texts["cost"].color = arcade.color.LIME_GREEN
+                if up["id"] == "heal":
+                    texts["cost"].text = "LLENO" if ap.potions >= MAX_POTIONS else "LÍMITE"
+                    texts["cost"].color = arcade.color.ORANGE_RED
+                else:
+                    texts["cost"].text = "LISTO"
+                    texts["cost"].color = arcade.color.LIME_GREEN
             else:
                 texts["cost"].text = f"{cost} oro"
                 texts["cost"].color = arcade.color.GOLD if affordable else arcade.color.INDIAN_RED

@@ -71,13 +71,13 @@ class PauseView(arcade.View):
         control_lines = [
             ("Jugador 1 (Teclado + Ratón):", arcade.color.ORANGE_RED),
             ("  WASD: Mover  |  Click Izq: Atacar", arcade.color.LIGHT_GRAY),
-            ("  Click Der / Espacio: Especial  |  E: Cofre / Tienda", arcade.color.LIGHT_GRAY),
+            ("  Click Der / Espacio: Especial  |  E / Q: Poción / Interactuar", arcade.color.LIGHT_GRAY),
             ("Jugador 2 (Teclado):", arcade.color.SPRING_GREEN),
             ("  Flechas: Mover  |  J: Atacar  |  K: Especial", arcade.color.LIGHT_GRAY),
-            ("  Shift Der / E: Cofre / Tienda", arcade.color.LIGHT_GRAY),
+            ("  Shift Der / L: Poción / Interactuar", arcade.color.LIGHT_GRAY),
             ("Mandos (P3 / P4):", arcade.color.CYAN),
             ("  Stick Izq: Mover  |  Stick Der / A: Atacar", arcade.color.LIGHT_GRAY),
-            ("  B: Especial  |  X: Cofre / Tienda", arcade.color.LIGHT_GRAY),
+            ("  B: Especial  |  X / Y: Interactuar / Poción", arcade.color.LIGHT_GRAY),
             ("Generales: [ESC] Pausa   |   [M] Silenciar Audio", arcade.color.GOLD),
         ]
         self.control_texts = []

@@ -36,11 +36,14 @@ ENEMY_HP = 60
 ENEMY_SPEED = 1.8
 ENEMY_DAMAGE = 15
 
-# Tesoros y tienda cooperativa
+# Tesoros, pociones y tienda cooperativa
 CHEST_GOLD_NORMAL = 25
 CHEST_GOLD_EPIC = 60
 CHEST_INTERACT_RADIUS = 58
 SHOP_INTERACT_RADIUS = 74
+MAX_POTIONS = 3
+MAX_POTIONS_PER_STAGE = 3
+POTION_HEAL_AMOUNT = 50
 
 SHOP_UPGRADES = [
     {
@@ -73,8 +76,8 @@ SHOP_UPGRADES = [
     },
     {
         "id": "heal",
-        "name": "Poción / Revivir Aliado",
-        "desc": "Revive a un aliado caído (50% HP) o cura +50 HP",
+        "name": "Poción de Vida",
+        "desc": "Guarda +1 poción (+50 HP al usar con E; máx. 3 inv. y 3/nivel)",
         "costs": [20],
         "repeatable": True,
     },

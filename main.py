@@ -124,6 +124,7 @@ class GameView(arcade.View):
         self.vfx.clear()
 
         for idx, player in enumerate(self.player_list):
+            player.reset_stage_potion_limit()
             if not player.is_alive:
                 player.hp = max(1, int(player.max_hp * 0.35))
                 player.alpha = 255
@@ -371,16 +372,18 @@ class GameView(arcade.View):
                             audio.play_sfx("enemy_death", volume=0.4)
                             t.remove_from_sprite_lists()
         elif el == "caballero":
+            # Escudo Rúnico de Jock: invulnerable a ataques enemigos, proyectiles, trampas de dardos/fuego y jefe
+            player.activate_runic_shield(duration=3.2)
             audio.play_sfx("special", volume=0.6)
-            self.vfx.ring_burst(player.center_x, player.center_y, arcade.color.LIGHT_STEEL_BLUE, count=20, speed=190)
-            self.vfx.add_shake(5.5, 0.2)
-            player.invuln_timer = 2.0
+            self.vfx.ring_burst(player.center_x, player.center_y, arcade.color.CYAN, count=22, speed=175)
+            self.vfx.spawn_text("¡ESCUDO RÚNICO!", player.center_x, player.top + 14, arcade.color.CYAN, 12, lifetime=1.0)
+            self.vfx.add_shake(4.5, 0.16)
             for enemy in list(self.enemy_list):
                 dist = math.hypot(enemy.center_x - player.center_x, enemy.center_y - player.center_y)
-                if 0 < dist < 170:
-                    enemy.apply_knockback(player.center_x, player.center_y, 75, room.wall_list)
-                    died = enemy.apply_element_hit("caballero", 25)
-                    self.vfx.spawn_text(f"-{enemy.last_damage_taken}", enemy.center_x, enemy.top + 8, arcade.color.LIGHT_STEEL_BLUE, 12)
+                if 0 < dist < 135:
+                    enemy.apply_knockback(player.center_x, player.center_y, 60, room.wall_list)
+                    died = enemy.apply_element_hit("caballero", 15)
+                    self.vfx.spawn_text(f"-{enemy.last_damage_taken}", enemy.center_x, enemy.top + 8, arcade.color.LIGHT_STEEL_BLUE, 11)
                     if died:
                         self.vfx.burst(enemy.center_x, enemy.center_y, arcade.color.CRIMSON, count=14, speed=160)
                         audio.play_sfx("enemy_death", volume=0.45)
@@ -435,26 +438,54 @@ class GameView(arcade.View):
             return True
         return False
 
-    def _damage_player(self, player: AngelPlayer, amount: int, burst_color=arcade.color.RED_ORANGE, shake: float = 4.5):
-        dmg = player.take_damage(amount)
+    def _damage_player(
+        self,
+        player: AngelPlayer,
+        amount: int,
+        burst_color=arcade.color.RED_ORANGE,
+        shake: float = 4.5,
+        source: str = "normal",
+    ):
+        dmg = player.take_damage(amount, source=source)
         if dmg > 0:
             audio.play_sfx("player_hit", volume=0.55)
             self.vfx.burst(player.center_x, player.center_y, burst_color, count=10, speed=125)
             self.vfx.spawn_text(f"-{dmg}", player.center_x, player.top + 10, arcade.color.RED_ORANGE, 13)
             self.vfx.add_shake(shake, 0.18)
+        elif player.was_last_hit_blocked and player.block_feedback_cooldown <= 0:
+            player.block_feedback_cooldown = 0.35
+            audio.play_sfx("hit", volume=0.38)
+            self.vfx.burst(player.center_x, player.center_y, arcade.color.CYAN, count=8, speed=125, size=10)
+            self.vfx.spawn_text("¡BLOQUEADO!", player.center_x, player.top + 12, arcade.color.CYAN, 11)
         return dmg
 
-    def _try_interact(self):
+    def _use_player_potion(self, player: AngelPlayer) -> bool:
+        ok, msg, target = player.use_potion(self.player_list)
+        if ok and target is not None:
+            audio.play_sfx("heal", volume=0.55)
+            self.vfx.ring_burst(target.center_x, target.center_y, arcade.color.SPRING_GREEN, count=14, speed=140, size=10)
+            self.vfx.spawn_text(msg, target.center_x, target.top + 12, arcade.color.SPRING_GREEN, 13)
+            return True
+        if player.potions > 0 and msg:
+            self.vfx.spawn_text(msg, player.center_x, player.top + 12, arcade.color.LIGHT_GRAY, 10)
+        return False
+
+    def _try_interact(self, trigger_player: AngelPlayer | None = None) -> bool:
         room = self.dungeon.current_room
         if room.chest and room.chest.state == "closed" and room.chest.is_player_nearby(self.player_list):
             if self._open_room_chest(room):
-                return
+                return True
 
         if room.shopkeeper:
             nearby_player = room.shopkeeper.get_nearby_player(self.player_list)
             if nearby_player is not None:
                 idx = list(self.player_list).index(nearby_player)
                 self.window.show_view(ShopView(self, initial_player_idx=idx))
+                return True
+
+        if trigger_player is not None:
+            return self._use_player_potion(trigger_player)
+        return False
 
     def _update_inputs(self):
         for player in self.player_list:
@@ -482,7 +513,10 @@ class GameView(arcade.View):
                     self._use_special_ability(player, player.center_x + player.aim_dx * 100, player.center_y + player.aim_dy * 100)
                 if getattr(ctrl, "x", False) and self.interact_cooldown <= 0:
                     self.interact_cooldown = 0.35
-                    self._try_interact()
+                    self._try_interact(trigger_player=player)
+                if getattr(ctrl, "y", False) and self.interact_cooldown <= 0:
+                    self.interact_cooldown = 0.35
+                    self._use_player_potion(player)
                 if getattr(ctrl, "start", False) and self.interact_cooldown <= 0:
                     self.interact_cooldown = 0.35
                     self.window.show_view(PauseView(self))
@@ -663,7 +697,7 @@ class GameView(arcade.View):
                 continue
             if arcade.check_for_collision_with_list(player, self.crusher_list):
                 player.invuln_timer = 0
-                self._damage_player(player, 9999, shake=9.0)
+                self._damage_player(player, 9999, shake=9.0, source="crusher")
                 continue
             hit_arrows = arcade.check_for_collision_with_list(player, self.trap_projectile_list)
             if hit_arrows:
@@ -821,8 +855,13 @@ class GameView(arcade.View):
             return
         if key == arcade.key.SPACE:
             self._use_special_ability(self.player_list[0], self.mouse_x, self.mouse_y)
-        elif key in (arcade.key.E, arcade.key.RSHIFT):
-            self._try_interact()
+        elif key == arcade.key.E:
+            self._try_interact(trigger_player=self.player_list[0])
+        elif key == arcade.key.Q:
+            self._use_player_potion(self.player_list[0])
+        elif key == arcade.key.RSHIFT:
+            p2 = next((p for p in self.player_list if p.input_type == "kb2"), self.player_list[0])
+            self._try_interact(trigger_player=p2)
         elif key == arcade.key.M:
             muted = audio.toggle_mute()
             self.reward_banner.show(
@@ -837,6 +876,8 @@ class GameView(arcade.View):
                     self._shoot_spell(player, player.center_x + player.aim_dx * 100, player.center_y + player.aim_dy * 100)
                 elif key == arcade.key.K:
                     self._use_special_ability(player, player.center_x + player.aim_dx * 100, player.center_y + player.aim_dy * 100)
+                elif key == arcade.key.L:
+                    self._use_player_potion(player)
 
     def on_key_release(self, key, modifiers):
         self.keys_pressed.discard(key)
