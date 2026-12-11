@@ -2,6 +2,7 @@ import math
 import os
 import arcade
 from PIL import Image
+from src.paths import resource_path
 
 _ANIM_CACHE: dict[tuple[str, int], dict[str, list[arcade.Texture]]] = {}
 
@@ -41,16 +42,17 @@ def load_character_animations(sprite_dir: str, fallback_color=arcade.color.WHITE
     if cache_key in _ANIM_CACHE:
         return _ANIM_CACHE[cache_key]
 
-    base_frames = _load_strip_frames(os.path.join(sprite_dir, "idle.png"))
+    resolved_dir = resource_path(sprite_dir)
+    base_frames = _load_strip_frames(os.path.join(resolved_dir, "idle.png"))
     if not base_frames:
-        base_frames = _load_strip_frames(os.path.join(sprite_dir, "sprite.png"))
+        base_frames = _load_strip_frames(os.path.join(resolved_dir, "sprite.png"))
 
     if not base_frames:
         tex = arcade.make_soft_square_texture(fallback_size, fallback_color)
         base_frames = [tex]
 
-    walk_frames = _load_strip_frames(os.path.join(sprite_dir, "walk.png")) or list(base_frames)
-    attack_frames = _load_strip_frames(os.path.join(sprite_dir, "attack.png")) or list(base_frames)
+    walk_frames = _load_strip_frames(os.path.join(resolved_dir, "walk.png")) or list(base_frames)
+    attack_frames = _load_strip_frames(os.path.join(resolved_dir, "attack.png")) or list(base_frames)
 
     anims = {
         "idle": base_frames,

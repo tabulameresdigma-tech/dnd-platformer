@@ -2,6 +2,7 @@ import os
 import arcade
 from PIL import Image
 from src.config import TILE_SIZE
+from src.paths import resource_path
 
 _SCONCE_TEX = None
 
@@ -10,7 +11,7 @@ def _load_sconce_texture():
     if _SCONCE_TEX is not None:
         return _SCONCE_TEX
 
-    path = "assets/tiles/wall_sconce.png"
+    path = resource_path("assets/tiles/wall_sconce.png")
     if os.path.exists(path):
         try:
             pil_img = Image.open(path)

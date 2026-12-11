@@ -4,12 +4,13 @@ from src.config import SCREEN_WIDTH, SCREEN_HEIGHT
 
 
 class EndGameView(arcade.View):
-    def __init__(self, victory: bool, stats: dict, team_config: list, controllers: list):
+    def __init__(self, victory: bool, stats: dict, team_config: list, controllers: list, server=None):
         super().__init__()
         self.victory = victory
         self.stats = stats
         self.team_config = team_config
         self.controllers = controllers
+        self.server = server
 
         title = "¡VICTORIA! MAZMORRA LIMPIA" if victory else "DERROTA - EL EQUIPO HA CAÍDO"
         color = arcade.color.GOLD if victory else arcade.color.RED_ORANGE
@@ -89,9 +90,11 @@ class EndGameView(arcade.View):
     def on_key_press(self, key, modifiers):
         if key == arcade.key.ENTER:
             from main import GameView
-            game_view = GameView(self.team_config, self.controllers)
+            game_view = GameView(self.team_config, self.controllers, server=self.server)
             game_view.setup()
             self.window.show_view(game_view)
         elif key == arcade.key.ESCAPE:
+            if self.server:
+                self.server.broadcast({"type": "return_lobby"})
             from src.views.lobby_view import LobbyView
-            self.window.show_view(LobbyView(self.controllers))
+            self.window.show_view(LobbyView(self.controllers, server=self.server))

@@ -2,6 +2,7 @@ import os
 import arcade
 from src.audio import audio
 from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_intro
+from src.paths import resource_path
 
 _ICON_CACHE: dict[str, arcade.Texture | None] = {}
 
@@ -9,7 +10,7 @@ _ICON_CACHE: dict[str, arcade.Texture | None] = {}
 def _load_class_icon(element: str) -> arcade.Texture | None:
     if element in _ICON_CACHE:
         return _ICON_CACHE[element]
-    path = f"assets/sprites/players/{element}/sprite.png"
+    path = resource_path(f"assets/sprites/players/{element}/sprite.png")
     if os.path.exists(path):
         try:
             tex = arcade.load_texture(path)

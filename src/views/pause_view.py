@@ -112,13 +112,15 @@ class PauseView(arcade.View):
             audio.toggle_mute()
         elif idx == 2:
             from main import GameView
-            gv = GameView(self.game_view.team_config, self.game_view.controllers)
+            gv = GameView(self.game_view.team_config, self.game_view.controllers, server=self.game_view.server)
             gv.setup()
             self.window.show_view(gv)
         elif idx == 3:
             audio.stop_music()
+            if self.game_view.server:
+                self.game_view.server.broadcast({"type": "return_lobby"})
             from src.views.lobby_view import LobbyView
-            self.window.show_view(LobbyView(self.game_view.controllers))
+            self.window.show_view(LobbyView(self.game_view.controllers, server=self.game_view.server))
 
     def on_draw(self):
         self.clear()

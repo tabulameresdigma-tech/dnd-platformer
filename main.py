@@ -10,6 +10,7 @@ from src.config import (
     TILE_SIZE,
     HEAL_RADIUS,
     CONTROLLER_DEADZONE,
+    SHOP_UPGRADES,
 )
 from src.dungeon import room
 from src.dungeon.dungeon import Dungeon
@@ -23,6 +24,7 @@ from src.entities.treasure import RewardBanner
 from src.graphics.vfx import VFXManager
 from src.graphics.hud import GameHUD, StageWelcomeOverlay
 from src.audio import audio
+from src.views.menu_view import MainMenuView
 from src.views.lobby_view import LobbyView
 from src.views.end_view import EndGameView
 from src.views.shop_view import ShopView
@@ -31,10 +33,14 @@ from src.views.stage_summary_view import StageSummaryView
 
 
 class GameView(arcade.View):
-    def __init__(self, team_config: list, controllers: list):
+    def __init__(self, team_config: list, controllers: list, server=None):
         super().__init__()
         self.team_config = team_config
         self.controllers = controllers
+        self.server = server
+        self._net_inputs: dict[int, dict] = {}
+        self._net_events: list[dict] = []
+        self._net_broadcast_timer = 0.0
 
         self.dungeon = None
         self.player_list = None
@@ -111,6 +117,8 @@ class GameView(arcade.View):
         self.hud = GameHUD(self.player_list)
         self._load_current_room()
         self.stage_welcome.show(self.stage)
+        self._emit_net({"t": "welcome", "stage": self.stage})
+        self._broadcast_snapshot()
 
     def advance_to_next_stage(self):
         """Avanza al siguiente nivel aleatorio conservando el equipo, oro y mejoras."""
@@ -137,6 +145,191 @@ class GameView(arcade.View):
         self.dungeon = Dungeon(stage=self.stage, num_players=len(self.player_list))
         self._load_current_room()
         self.stage_welcome.show(self.stage)
+        self._emit_net({"t": "welcome", "stage": self.stage})
+        self._broadcast_snapshot()
+
+    def _emit_net(self, event: dict):
+        if self.server is not None:
+            self._net_events.append(event)
+
+    def _poll_network(self):
+        if self.server is None:
+            return
+        for pid, msg in self.server.poll():
+            mtype = msg.get("type")
+            if mtype == "input":
+                prev = self._net_inputs.get(pid, {})
+                self._net_inputs[pid] = {
+                    "dx": float(msg.get("dx", 0.0)),
+                    "dy": float(msg.get("dy", 0.0)),
+                    "ax": float(msg.get("ax", SCREEN_WIDTH / 2)),
+                    "ay": float(msg.get("ay", SCREEN_HEIGHT / 2)),
+                    "sh": bool(prev.get("sh") or msg.get("sh")),
+                    "sp": bool(prev.get("sp") or msg.get("sp")),
+                    "it": bool(prev.get("it") or msg.get("it")),
+                    "pt": bool(prev.get("pt") or msg.get("pt")),
+                }
+            elif mtype == "shop_buy":
+                up_id = msg.get("upgrade_id")
+                up_cfg = next((u for u in SHOP_UPGRADES if u["id"] == up_id), None)
+                player = next((p for p in self.player_list if p.player_id == pid), None)
+                if player and up_cfg:
+                    ok, fb = player.buy_upgrade(up_cfg, all_players=self.player_list)
+                    if ok:
+                        audio.play_sfx("shop_buy")
+                    self.server.send_to(pid, {"type": "shop_feedback", "ok": ok, "msg": fb})
+                    self._broadcast_snapshot()
+
+    def _broadcast_snapshot(self, view_mode: str = "game", meta: dict | None = None):
+        if self.server is None or self.dungeon is None:
+            return
+        room = self.dungeon.current_room
+
+        boss_data = None
+        if self.boss_encounter:
+            be = self.boss_encounter
+            boss_data = {
+                "x": round(be.boss.center_x, 1),
+                "y": round(be.boss.center_y, 1),
+                "hp": be.boss.hp,
+                "mhp": be.boss.max_hp,
+                "sh": be.is_shielded,
+                "vt": round(be.vulnerable_timer, 1),
+                "rwarn": round(be.ray_timer, 1) if 0 < be.ray_timer <= be.ray_warning_time else 0.0,
+                "rflash": round(be.ray_flash_timer, 2),
+                "bolts": [[(round(px, 1), round(py, 1)) for px, py in b] for b in be.ray_bolts] if be.ray_flash_timer > 0 else [],
+                "zones": [
+                    {"x": round(z.center_x, 1), "y": round(z.center_y, 1), "d": z.durability, "md": z.max_durability}
+                    for z in be.safe_zones
+                ],
+                "tents": [
+                    {"x": round(t.center_x, 1), "y": round(t.center_y, 1), "hp": t.hp, "mhp": t.max_hp, "cc": t.can_cast}
+                    for t in be.tentacle_list
+                ],
+                "tspells": [
+                    {"x": round(ts.center_x, 1), "y": round(ts.center_y, 1), "a": round(ts.angle, 1)}
+                    for ts in be.tentacle_spell_list
+                ],
+                "exps": [
+                    {"x": round(ex.x, 1), "y": round(ex.y, 1), "r": ex.radius, "wt": round(ex.warning_timer, 2), "ex": ex.exploded}
+                    for ex in be.explosions
+                ],
+            }
+
+        portal_data = None
+        if self.boss_portal:
+            ins, tot = self.boss_portal.count_players_inside(self.player_list)
+            portal_data = {
+                "x": round(self.boss_portal.center_x, 1),
+                "y": round(self.boss_portal.center_y, 1),
+                "ns": self.boss_portal.next_stage,
+                "in": ins,
+                "tot": tot,
+            }
+
+        payload = {
+            "type": "snapshot",
+            "view": view_mode,
+            "meta": meta or {},
+            "stage": self.stage,
+            "rc": list(room.coords),
+            "rm": {
+                "doors": sorted(list(room.doors)),
+                "pillars": [list(p) for p in room.pillars],
+                "cl": room.cleared,
+                "boss": room.is_boss_room,
+            },
+            "map": [
+                {
+                    "c": list(c),
+                    "v": r.visited,
+                    "cl": r.cleared,
+                    "b": r.is_boss_room,
+                    "t": bool(r.trap_configs),
+                    "s": r.shopkeeper is not None,
+                    "ch": (r.chest.state if r.chest else None),
+                }
+                for c, r in self.dungeon.rooms.items()
+            ],
+            "chest": (
+                {"x": round(room.chest.center_x, 1), "y": round(room.chest.center_y, 1), "r": room.chest.rarity, "st": room.chest.state}
+                if room.chest else None
+            ),
+            "shop": (
+                [round(room.shopkeeper.center_x, 1), round(room.shopkeeper.center_y, 1)]
+                if room.shopkeeper else None
+            ),
+            "players": [
+                {
+                    "id": p.player_id,
+                    "el": p.element,
+                    "x": round(p.center_x, 1),
+                    "y": round(p.center_y, 1),
+                    "hp": p.hp,
+                    "mhp": p.max_hp,
+                    "g": p.gold,
+                    "pot": p.potions,
+                    "pb": p.potions_bought_this_stage,
+                    "st": round(p.special_timer, 2),
+                    "scd": round(p.special_cooldown_duration, 2),
+                    "fr": p.facing_right,
+                    "sh": p.is_shield_blocking,
+                    "col": list(p.spell_color[:3]),
+                    "dmg": p.damage,
+                    "spd": p.move_speed,
+                    "ulvl": dict(p.upgrade_levels),
+                }
+                for p in self.player_list
+            ],
+            "comps": [
+                {"x": round(c.center_x, 1), "y": round(c.center_y, 1), "fr": c.facing_right}
+                for c in self.companion_list
+            ],
+            "enemies": [
+                {"t": e.enemy_type, "x": round(e.center_x, 1), "y": round(e.center_y, 1), "hp": e.hp, "mhp": e.max_hp, "fr": e.facing_right}
+                for e in self.enemy_list
+            ],
+            "eprojs": [
+                {"x": round(ep.center_x, 1), "y": round(ep.center_y, 1), "sz": ep.orb_size, "a": round(ep.angle, 1)}
+                for ep in self.enemy_projectile_list
+            ],
+            "spells": [
+                {
+                    "x": round(sp.center_x, 1),
+                    "y": round(sp.center_y, 1),
+                    "c": list(sp.spell_color[:3]),
+                    "m": sp.is_melee,
+                    "a": round(sp.angle, 1),
+                    "sz": 14,
+                }
+                for sp in self.spell_list
+            ],
+            "beams": [
+                {"x1": round(b.start_x, 1), "y1": round(b.start_y, 1), "x2": round(b.end_x, 1), "y2": round(b.end_y, 1)}
+                for b in self.beam_list
+            ],
+            "crushers": [
+                {"x": round(c.center_x, 1), "y": round(c.center_y, 1), "w": c.width}
+                for c in self.crusher_list
+            ],
+            "aboxes": [
+                {"x": round(a.center_x, 1), "y": round(a.center_y, 1)}
+                for a in self.arrow_trap_list
+            ],
+            "arrows": [
+                {"x": round(a.center_x, 1), "y": round(a.center_y, 1), "a": round(a.angle, 1)}
+                for a in self.trap_projectile_list
+            ],
+            "fballs": [
+                {"x": round(f.center_x, 1), "y": round(f.center_y, 1), "sz": f.width, "a": round(f.angle, 1)}
+                for f in self.fireball_list
+            ],
+            "boss": boss_data,
+            "portal": portal_data,
+            "ev": self._net_events,
+        }
+        self._net_events = []
+        self.server.broadcast(payload)
 
     def _load_current_room(self, entered_from: str = None):
         room = self.dungeon.current_room
@@ -405,7 +598,8 @@ class GameView(arcade.View):
             "total_chests": total_chests,
             "gold_earned": self.total_gold_earned,
         }
-        self.window.show_view(EndGameView(victory, stats, self.team_config, self.controllers))
+        self._broadcast_snapshot(view_mode="end", meta=stats)
+        self.window.show_view(EndGameView(victory, stats, self.team_config, self.controllers, server=self.server))
 
     def _open_stage_summary(self):
         rooms_cleared = sum(1 for r in self.dungeon.rooms.values() if r.cleared)
@@ -420,6 +614,7 @@ class GameView(arcade.View):
             "total_stage_chests": total_stage_chests,
             "stage_gold": self.stage_gold_earned,
         }
+        self._broadcast_snapshot(view_mode="stage_summary", meta=summary)
         self.window.show_view(StageSummaryView(self, summary))
 
     def _open_room_chest(self, room):
@@ -435,6 +630,9 @@ class GameView(arcade.View):
             self.vfx.ring_burst(room.chest.center_x, room.chest.center_y, arcade.color.GOLD, count=18, speed=150)
             self.vfx.spawn_text(f"+{gold} ORO", room.chest.center_x, room.chest.top + 12, arcade.color.GOLD, 14, lifetime=1.1)
             self.reward_banner.show(message, duration=2.8, color=arcade.color.GOLD)
+            self._emit_net({"t": "sfx", "n": "chest_open", "v": 0.6})
+            self._emit_net({"t": "ring", "x": room.chest.center_x, "y": room.chest.center_y, "c": [255, 215, 0]})
+            self._emit_net({"t": "banner", "m": message, "d": 2.8, "c": [255, 215, 0]})
             return True
         return False
 
@@ -497,6 +695,28 @@ class GameView(arcade.View):
                 dx = (1 if arcade.key.RIGHT in self.keys_pressed else 0) - (1 if arcade.key.LEFT in self.keys_pressed else 0)
                 dy = (1 if arcade.key.UP in self.keys_pressed else 0) - (1 if arcade.key.DOWN in self.keys_pressed else 0)
                 player.set_movement(dx, dy)
+            elif player.input_type == "net":
+                inp = self._net_inputs.get(player.player_id)
+                if inp:
+                    player.set_movement(inp["dx"], inp["dy"])
+                    if inp.get("sh"):
+                        self._shoot_spell(player, inp["ax"], inp["ay"])
+                        inp["sh"] = False
+                    if inp.get("sp"):
+                        self._use_special_ability(player, inp["ax"], inp["ay"])
+                        inp["sp"] = False
+                    if inp.get("it"):
+                        room = self.dungeon.current_room
+                        if room.chest and room.chest.state == "closed" and room.chest.is_player_nearby(self.player_list):
+                            self._open_room_chest(room)
+                        else:
+                            self._use_player_potion(player)
+                        inp["it"] = False
+                    if inp.get("pt"):
+                        self._use_player_potion(player)
+                        inp["pt"] = False
+                else:
+                    player.set_movement(0, 0)
             elif player.controller:
                 ctrl = player.controller
                 lx = ctrl.leftx if abs(ctrl.leftx) > CONTROLLER_DEADZONE else 0
@@ -599,6 +819,7 @@ class GameView(arcade.View):
             return
 
         room = self.dungeon.current_room
+        self._poll_network()
         self.reward_banner.update(delta_time)
         self.stage_welcome.update(delta_time)
         self.vfx.update(delta_time)
@@ -843,6 +1064,12 @@ class GameView(arcade.View):
                         self._load_current_room(entered_from=direction)
                         break
 
+        if self.server is not None:
+            self._net_broadcast_timer += delta_time
+            if self._net_broadcast_timer >= 1 / 30:
+                self._net_broadcast_timer = 0.0
+                self._broadcast_snapshot()
+
     def on_mouse_motion(self, x, y, dx, dy):
         self.mouse_x = x
         self.mouse_y = y
@@ -901,7 +1128,7 @@ def main():
         except Exception:
             pass
 
-    window.show_view(LobbyView(controllers))
+    window.show_view(MainMenuView(controllers))
     arcade.run()
 
 

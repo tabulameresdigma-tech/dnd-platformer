@@ -1,5 +1,6 @@
 import os
 import arcade
+from src.paths import resource_path
 
 
 class AudioManager:
@@ -19,7 +20,7 @@ class AudioManager:
             return self._sounds[key]
 
         for ext in (".wav", ".ogg", ".mp3"):
-            path = os.path.join(self.audio_dir, name + ext)
+            path = resource_path(os.path.join(self.audio_dir, name + ext))
             if os.path.exists(path):
                 try:
                     snd = arcade.load_sound(path, streaming=streaming)

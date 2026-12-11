@@ -2,6 +2,7 @@ import math
 import os
 import arcade
 from PIL import Image, ImageDraw
+from src.paths import resource_path
 from src.config import (
     CHEST_GOLD_NORMAL,
     CHEST_GOLD_EPIC,
@@ -19,7 +20,7 @@ def _load_or_build_chest_texture(rarity: str, state: str) -> arcade.Texture:
     if key in _TEXTURE_CACHE:
         return _TEXTURE_CACHE[key]
 
-    custom_path = f"assets/sprites/items/{key}.png"
+    custom_path = resource_path(f"assets/sprites/items/{key}.png")
     if os.path.exists(custom_path):
         tex = arcade.load_texture(custom_path)
         _TEXTURE_CACHE[key] = tex
@@ -82,7 +83,7 @@ def _load_or_build_shopkeeper_texture() -> arcade.Texture:
     if key in _TEXTURE_CACHE:
         return _TEXTURE_CACHE[key]
 
-    custom_path = "assets/sprites/items/shopkeeper.png"
+    custom_path = resource_path("assets/sprites/items/shopkeeper.png")
     if os.path.exists(custom_path):
         tex = arcade.load_texture(custom_path)
         _TEXTURE_CACHE[key] = tex

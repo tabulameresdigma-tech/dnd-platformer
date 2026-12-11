@@ -5,6 +5,7 @@ import arcade
 from PIL import Image
 from src.dungeon.decor import WallSconce
 from src.entities.treasure import TreasureChest, ShopkeeperNPC
+from src.paths import resource_path
 from src.config import (
     SCREEN_WIDTH,
     SCREEN_HEIGHT,
@@ -51,13 +52,15 @@ def _load_tile_textures():
         return
     _TEXTURES_LOADED = True
 
-    if os.path.exists("assets/tiles/floor_tile.png"):
-        _FLOOR_TEX = arcade.load_texture("assets/tiles/floor_tile.png")
-    if os.path.exists("assets/tiles/wall_tile.png"):
-        _WALL_TEX = arcade.load_texture("assets/tiles/wall_tile.png")
+    floor_path = resource_path("assets/tiles/floor_tile.png")
+    wall_path = resource_path("assets/tiles/wall_tile.png")
+    if os.path.exists(floor_path):
+        _FLOOR_TEX = arcade.load_texture(floor_path)
+    if os.path.exists(wall_path):
+        _WALL_TEX = arcade.load_texture(wall_path)
 
-    _DOOR_CLOSED_TEX = _load_transparent_texture("assets/tiles/door_closed.png")
-    _DOOR_OPEN_TEX = _load_transparent_texture("assets/tiles/door_open.png")
+    _DOOR_CLOSED_TEX = _load_transparent_texture(resource_path("assets/tiles/door_closed.png"))
+    _DOOR_OPEN_TEX = _load_transparent_texture(resource_path("assets/tiles/door_open.png"))
 
 
 class DoorTrigger(arcade.Sprite):
