@@ -113,6 +113,15 @@ class LevelBoss(AnimatedSprite):
         self.reaction_text = ""
         self.reaction_timer = 0.0
         self.status_label = arcade.Text("", 0, 0, arcade.color.WHITE, 12, anchor_x="center", bold=True)
+        self.boss_title_label = arcade.Text(
+            "JEFE FINAL — SEÑOR DEL ABISMO",
+            SCREEN_WIDTH / 2,
+            34,
+            arcade.color.GOLD,
+            11,
+            anchor_x="center",
+            bold=True,
+        )
 
     def apply_element_hit(self, element: str, base_damage: int) -> bool:
         final_damage = base_damage
@@ -173,16 +182,18 @@ class LevelBoss(AnimatedSprite):
         return False
 
     def draw_hp_bar(self):
-        # Barra grande de jefe en la parte superior
-        bar_w = 420
-        bar_h = 16
+        # Barra grande de jefe en la parte inferior central (libre del HUD superior y minimapa)
+        bar_w = 380
+        bar_h = 15
         left = SCREEN_WIDTH / 2 - bar_w / 2
-        bottom = SCREEN_HEIGHT - 52
+        bottom = 14
         ratio = max(0, self.hp / self.max_hp)
 
+        arcade.draw_lbwh_rectangle_filled(left - 6, bottom - 4, bar_w + 12, bar_h + 26, (16, 12, 22, 200))
         arcade.draw_lbwh_rectangle_filled(left, bottom, bar_w, bar_h, arcade.color.DARK_RED)
         arcade.draw_lbwh_rectangle_filled(left, bottom, bar_w * ratio, bar_h, arcade.color.GOLD)
         arcade.draw_lbwh_rectangle_outline(left, bottom, bar_w, bar_h, arcade.color.WHITE, 2)
+        self.boss_title_label.draw()
 
         text = self.reaction_text if self.reaction_timer > 0 else (f"[{self.status.upper()}]" if self.status else "")
         if text:

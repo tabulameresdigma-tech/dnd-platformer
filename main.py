@@ -21,10 +21,12 @@ from src.entities.companion import NatureCompanion
 from src.entities.boss import BossEncounter
 from src.entities.treasure import RewardBanner
 from src.graphics.vfx import VFXManager
+from src.graphics.hud import GameHUD
 from src.audio import audio
 from src.views.lobby_view import LobbyView
 from src.views.end_view import EndGameView
 from src.views.shop_view import ShopView
+from src.views.pause_view import PauseView
 
 
 class GameView(arcade.View):
@@ -58,10 +60,10 @@ class GameView(arcade.View):
         self.interact_cooldown = 0.0
         self.reward_banner = RewardBanner()
         self.vfx = VFXManager()
+        self.hud = None
+        self.room_fade_alpha = 0.0
         self.world_camera = arcade.camera.Camera2D()
         self.ui_camera = arcade.camera.Camera2D()
-
-        self.hud_text = arcade.Text("", 15, SCREEN_HEIGHT - 28, arcade.color.WHITE, 12)
 
     def on_show_view(self):
         self.window.background_color = COLOR_FLOOR
@@ -92,10 +94,13 @@ class GameView(arcade.View):
             if player.element == "naturaleza":
                 self.companion_list.append(NatureCompanion(owner=player))
 
+        self.hud = GameHUD(self.player_list)
         self._load_current_room()
 
     def _load_current_room(self, entered_from: str = None):
         room = self.dungeon.current_room
+        room.visited = True
+        self.room_fade_alpha = 210.0 if entered_from else 120.0
         self.spell_list = arcade.SpriteList()
         self.enemy_list = arcade.SpriteList()
         self.enemy_physics = []
@@ -139,6 +144,9 @@ class GameView(arcade.View):
                     player.center_x = entry_door.center_x - TILE_SIZE * 1.2
                     player.center_y = entry_door.center_y + offset
 
+            if entered_from and player.is_alive:
+                # Breve protección de spawn al cruzar puerta
+                player.invuln_timer = max(player.invuln_timer, 0.6)
             self.player_physics.append((player, arcade.PhysicsEngineSimple(player, room.wall_list)))
 
         for comp in self.companion_list:
@@ -330,6 +338,10 @@ class GameView(arcade.View):
                 if getattr(ctrl, "x", False) and self.interact_cooldown <= 0:
                     self.interact_cooldown = 0.35
                     self._try_interact()
+                if getattr(ctrl, "start", False) and self.interact_cooldown <= 0:
+                    self.interact_cooldown = 0.35
+                    self.window.show_view(PauseView(self))
+                    return
 
     def _get_nearest_alive_player(self, x: float, y: float):
         alive = [p for p in self.player_list if p.is_alive]
@@ -379,24 +391,22 @@ class GameView(arcade.View):
         if room.shopkeeper:
             room.shopkeeper.draw_overlay(self.player_list)
 
-        # Cámara fija de UI (HUD sin temblor)
+        # Cámara fija de UI (HUD gráfico, minimapa, banners y fade de transición)
         self.ui_camera.position = (SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2)
         self.ui_camera.use()
 
-        if room.is_boss_room:
-            status = "JEFE FINAL"
-        elif room.trap_configs:
-            status = "TRAMPAS"
-        elif room.cleared:
-            status = "LIMPIA"
-        else:
-            status = f"Enemigos: {len(self.enemy_list)}"
-
-        mute_tag = " [M:OFF]" if audio.muted else ""
-        team_info = " | ".join([f"P{p.player_id}({p.element[:3].upper()}): {p.hp}HP {p.gold}g" for p in self.player_list])
-        self.hud_text.text = f"Sala {room.coords} ({status}){mute_tag} | {team_info}"
-        self.hud_text.draw()
+        if self.hud:
+            self.hud.draw(self.player_list, self.dungeon, len(self.enemy_list))
         self.reward_banner.draw()
+
+        if self.room_fade_alpha > 1.0:
+            arcade.draw_lbwh_rectangle_filled(
+                0,
+                0,
+                SCREEN_WIDTH,
+                SCREEN_HEIGHT,
+                (10, 8, 16, int(min(255, self.room_fade_alpha))),
+            )
 
     def on_update(self, delta_time: float):
         if not any(p.is_alive for p in self.player_list):
@@ -406,6 +416,8 @@ class GameView(arcade.View):
         room = self.dungeon.current_room
         self.reward_banner.update(delta_time)
         self.vfx.update(delta_time)
+        if self.room_fade_alpha > 0:
+            self.room_fade_alpha = max(0.0, self.room_fade_alpha - 950.0 * delta_time)
         if self.interact_cooldown > 0:
             self.interact_cooldown = max(0.0, self.interact_cooldown - delta_time)
         self._update_inputs()
@@ -614,6 +626,9 @@ class GameView(arcade.View):
     def on_key_press(self, key, modifiers):
         self.keys_pressed.add(key)
 
+        if key == arcade.key.ESCAPE:
+            self.window.show_view(PauseView(self))
+            return
         if key == arcade.key.SPACE:
             self._use_special_ability(self.player_list[0], self.mouse_x, self.mouse_y)
         elif key in (arcade.key.E, arcade.key.RSHIFT):

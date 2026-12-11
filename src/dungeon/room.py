@@ -107,6 +107,7 @@ class Room:
         self.trap_configs = trap_configs or []
         self.is_boss_room = is_boss_room
         self.cleared = (len(enemy_spawns) == 0) and (not is_boss_room)
+        self.visited = False
 
         self.floor_list = arcade.SpriteList(use_spatial_hash=False)
         self.shadow_list = arcade.SpriteList(use_spatial_hash=False)
