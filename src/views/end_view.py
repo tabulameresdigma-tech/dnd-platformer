@@ -1,5 +1,5 @@
 import arcade
-from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, COLOR_FLOOR
+from src.config import SCREEN_WIDTH, SCREEN_HEIGHT
 
 
 class EndGameView(arcade.View):
@@ -10,35 +10,76 @@ class EndGameView(arcade.View):
         self.team_config = team_config
         self.controllers = controllers
 
+        title = "¡VICTORIA! MAZMORRA LIMPIA" if victory else "DERROTA - EL EQUIPO HA CAÍDO"
+        color = arcade.color.GOLD if victory else arcade.color.RED_ORANGE
+
+        self.title_text = arcade.Text(
+            title,
+            SCREEN_WIDTH / 2,
+            SCREEN_HEIGHT - 105,
+            color,
+            28,
+            anchor_x="center",
+            bold=True,
+        )
+
+        chests_opened = stats.get("chests_opened", 0)
+        total_chests = stats.get("total_chests", 0)
+        gold_earned = stats.get("gold_earned", 0)
+
+        self.rooms_text = arcade.Text(
+            f"Salas limpiadas: {stats['rooms_cleared']} / {stats['total_rooms']}",
+            SCREEN_WIDTH / 2,
+            SCREEN_HEIGHT / 2 + 65,
+            arcade.color.WHITE,
+            17,
+            anchor_x="center",
+        )
+        self.enemies_text = arcade.Text(
+            f"Enemigos derrotados: {stats['enemies_defeated']}",
+            SCREEN_WIDTH / 2,
+            SCREEN_HEIGHT / 2 + 25,
+            arcade.color.WHITE,
+            17,
+            anchor_x="center",
+        )
+        self.chests_text = arcade.Text(
+            f"Cofres abiertos: {chests_opened} / {total_chests}   |   Oro ganado por jugador: {gold_earned}",
+            SCREEN_WIDTH / 2,
+            SCREEN_HEIGHT / 2 - 15,
+            arcade.color.GOLD,
+            16,
+            anchor_x="center",
+        )
+        self.retry_text = arcade.Text(
+            "[ENTER] Reintentar con el mismo equipo",
+            SCREEN_WIDTH / 2,
+            135,
+            arcade.color.LIME_GREEN,
+            16,
+            anchor_x="center",
+            bold=True,
+        )
+        self.lobby_text = arcade.Text(
+            "[ESC] Volver a Selección de Personajes",
+            SCREEN_WIDTH / 2,
+            92,
+            arcade.color.LIGHT_GRAY,
+            14,
+            anchor_x="center",
+        )
+
     def on_show_view(self):
         self.window.background_color = (20, 40, 30) if self.victory else (45, 18, 22)
 
     def on_draw(self):
         self.clear()
-        title = "¡VICTORIA! MAZMORRA LIMPIA" if self.victory else "DERROTA - EL EQUIPO HA CAÍDO"
-        color = arcade.color.GOLD if self.victory else arcade.color.RED_ORANGE
-
-        arcade.draw_text(title, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 120, color, 28, anchor_x="center", bold=True)
-
-        # Resumen de la partida
-        arcade.draw_text(
-            f"Salas limpiadas: {self.stats['rooms_cleared']} / {self.stats['total_rooms']}",
-            SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 + 30, arcade.color.WHITE, 18, anchor_x="center"
-        )
-        arcade.draw_text(
-            f"Enemigos derrotados: {self.stats['enemies_defeated']}",
-            SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 10, arcade.color.WHITE, 18, anchor_x="center"
-        )
-
-        # Opciones
-        arcade.draw_text(
-            "[ENTER] Reintentar con el mismo equipo",
-            SCREEN_WIDTH / 2, 140, arcade.color.LIME_GREEN, 16, anchor_x="center", bold=True
-        )
-        arcade.draw_text(
-            "[ESC] Volver a Selección de Personajes",
-            SCREEN_WIDTH / 2, 95, arcade.color.LIGHT_GRAY, 14, anchor_x="center"
-        )
+        self.title_text.draw()
+        self.rooms_text.draw()
+        self.enemies_text.draw()
+        self.chests_text.draw()
+        self.retry_text.draw()
+        self.lobby_text.draw()
 
     def on_key_press(self, key, modifiers):
         if key == arcade.key.ENTER:

@@ -39,14 +39,17 @@ class Dungeon:
             (0, 0): {
                 "enemies": [],
                 "pillars": [(5, 3), (5, 7), (14, 3), (14, 7)],
+                "shop_pos": (7.5 * TILE_SIZE, 7.5 * TILE_SIZE),
             },
             (0, 1): {
                 "enemies": [(200, 380), (760, 380), (480, 400)],
                 "pillars": [(8, 5), (12, 5)],
+                "chest": {"x": 10.5 * TILE_SIZE, "y": 5.5 * TILE_SIZE, "rarity": "normal"},
             },
             (0, -1): {
                 "enemies": [(220, 140), (740, 140), (350, 260), (610, 260)],
                 "pillars": [(6, 5), (13, 5)],
+                "chest": {"x": 10.5 * TILE_SIZE, "y": 5.5 * TILE_SIZE, "rarity": "normal"},
             },
             # SALA DEL MAPA DE TRAMPAS (Entra desde el Oeste arriba, sale por el Sur derecha)
             (1, 0): {
@@ -54,16 +57,19 @@ class Dungeon:
                 "pillars": trap_maze_pillars,
                 "custom_doors": {"W": (0, 8), "S": (17, 0)},
                 "traps": trap_room_traps,
+                "chest": {"x": 17.5 * TILE_SIZE, "y": 3.5 * TILE_SIZE, "rarity": "normal"},
             },
-            # Sala destino al superar el Mapa de Trampas
+            # Sala destino al superar el Mapa de Trampas (recompensa épica)
             (1, -1): {
                 "enemies": [(480, 270)],
                 "pillars": [(5, 5), (14, 5)],
                 "custom_doors": {"N": (17, 10)},
+                "chest": {"x": 10.5 * TILE_SIZE, "y": 5.5 * TILE_SIZE, "rarity": "epic"},
             },
             (-1, 0): {
                 "enemies": [(180, 150), (180, 390), (320, 270), (250, 270)],
                 "pillars": [(9, 3), (9, 7)],
+                "chest": {"x": 10.5 * TILE_SIZE, "y": 5.5 * TILE_SIZE, "rarity": "normal"},
             },
             # SALA DEL JEFE FINAL (Al Norte de la sala (0, 1))
             (0, 2): {
@@ -90,6 +96,8 @@ class Dungeon:
                 custom_door_cells=data.get("custom_doors"),
                 trap_configs=data.get("traps"),
                 is_boss_room=data.get("is_boss_room", False),
+                chest_config=data.get("chest"),
+                shop_pos=data.get("shop_pos"),
             )
 
     @property

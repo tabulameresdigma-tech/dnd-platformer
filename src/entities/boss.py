@@ -190,6 +190,15 @@ class BossEncounter:
 
         self.tentacle_timer = 2.5
         self.explosion_timer = 3.5
+        self.ray_warning_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            70,
+            arcade.color.YELLOW,
+            15,
+            anchor_x="center",
+            bold=True,
+        )
 
     @property
     def is_defeated(self) -> bool:
@@ -266,10 +275,8 @@ class BossEncounter:
         # Aviso visual del rayo (últimos 1.5s antes de caer)
         if 0 < self.ray_timer <= self.ray_warning_time:
             arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (180, 0, 0, 45))
-            arcade.draw_text(
-                f"¡RAYO EN {self.ray_timer:.1f}s! ¡CUBRIRSE DETRÁS DEL VERDE!",
-                SCREEN_WIDTH / 2, 70, arcade.color.YELLOW, 15, anchor_x="center", bold=True
-            )
+            self.ray_warning_label.text = f"¡RAYO EN {self.ray_timer:.1f}s! ¡CUBRIRSE DETRÁS DEL VERDE!"
+            self.ray_warning_label.draw()
         elif self.ray_flash_timer > 0:
             # Descarga del rayo en todo el mapa
             arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (255, 40, 40, 120))

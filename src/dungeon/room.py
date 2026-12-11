@@ -2,6 +2,7 @@ import os
 import arcade
 from PIL import Image
 from src.dungeon.decor import WallSconce
+from src.entities.treasure import TreasureChest, ShopkeeperNPC
 from src.config import (
     SCREEN_WIDTH,
     SCREEN_HEIGHT,
@@ -90,6 +91,8 @@ class Room:
         custom_door_cells: dict[str, tuple[int, int]] = None,
         trap_configs: list[dict] = None,
         is_boss_room: bool = False,
+        chest_config: dict | None = None,
+        shop_pos: tuple[float, float] | None = None,
     ):
         _load_tile_textures()
 
@@ -108,6 +111,23 @@ class Room:
         self.door_triggers = arcade.SpriteList(use_spatial_hash=True)
         self.locked_doors = arcade.SpriteList(use_spatial_hash=True)
         self.decor_list = arcade.SpriteList(use_spatial_hash=False)
+        self.interactive_list = arcade.SpriteList(use_spatial_hash=False)
+
+        self.chest: TreasureChest | None = None
+        if chest_config:
+            self.chest = TreasureChest(
+                x=chest_config["x"],
+                y=chest_config["y"],
+                rarity=chest_config.get("rarity", "normal"),
+                locked=not self.cleared,
+                gold_reward=chest_config.get("gold"),
+            )
+            self.interactive_list.append(self.chest)
+
+        self.shopkeeper: ShopkeeperNPC | None = None
+        if shop_pos:
+            self.shopkeeper = ShopkeeperNPC(shop_pos[0], shop_pos[1])
+            self.interactive_list.append(self.shopkeeper)
 
         self._build_layout()
 
@@ -224,3 +244,6 @@ class Room:
             if lock in self.wall_list:
                 self.wall_list.remove(lock)
         self.locked_doors.clear()
+
+        if self.chest:
+            self.chest.unlock()

@@ -16,6 +16,7 @@ class AngelPlayer(arcade.SpriteSolidColor):
         self.move_speed = stats["speed"]
         self.damage = stats["damage"]
         self.spell_color = stats["color"]
+        self.special_cooldown_duration = SPECIAL_COOLDOWN
 
         self.center_x = x
         self.center_y = y
@@ -28,11 +29,78 @@ class AngelPlayer(arcade.SpriteSolidColor):
         self.special_timer = 0.0
         self.invuln_timer = 0.0
 
+        # Progresión cooperativa con oro y mejoras de tienda
+        self.gold = 0
+        self.upgrade_levels = {
+            "damage": 0,
+            "max_hp": 0,
+            "speed": 0,
+            "cooldown": 0,
+        }
+
         self.label = arcade.Text(f"P{player_id}", 0, 0, arcade.color.WHITE, 10, anchor_x="center")
 
     @property
     def is_alive(self) -> bool:
         return self.hp > 0
+
+    def add_gold(self, amount: int):
+        if amount > 0:
+            self.gold += amount
+
+    def get_upgrade_level(self, upgrade_id: str) -> int:
+        return self.upgrade_levels.get(upgrade_id, 0)
+
+    def get_upgrade_cost(self, upgrade_cfg: dict) -> int | None:
+        if upgrade_cfg.get("repeatable", False):
+            return upgrade_cfg["costs"][0]
+        level = self.get_upgrade_level(upgrade_cfg["id"])
+        costs = upgrade_cfg["costs"]
+        if level >= len(costs):
+            return None
+        return costs[level]
+
+    def buy_upgrade(self, upgrade_cfg: dict, all_players=None) -> tuple[bool, str]:
+        up_id = upgrade_cfg["id"]
+        cost = self.get_upgrade_cost(upgrade_cfg)
+        if cost is None:
+            return False, "Mejora al nivel máximo"
+        if self.gold < cost:
+            return False, f"Necesitas {cost} oro (tienes {self.gold})"
+
+        if up_id == "heal":
+            # Primero busca un aliado caído para revivirlo al 50% de vida
+            fallen = [p for p in (all_players or []) if not p.is_alive]
+            if fallen:
+                ally = fallen[0]
+                self.gold -= cost
+                ally.hp = max(1, int(ally.max_hp * 0.5))
+                ally.alpha = 255
+                return True, f"P{ally.player_id} revivido con {ally.hp} HP"
+            if self.hp >= self.max_hp:
+                return False, "Ya tienes la vida al máximo"
+            self.gold -= cost
+            self.heal(50)
+            return True, f"P{self.player_id} curado (+50 HP)"
+
+        self.gold -= cost
+        self.upgrade_levels[up_id] = self.get_upgrade_level(up_id) + 1
+
+        if up_id == "damage":
+            self.damage += 5
+            return True, f"P{self.player_id}: Daño aumentado a {self.damage}"
+        if up_id == "max_hp":
+            self.max_hp += 30
+            self.hp = min(self.max_hp, self.hp + 30)
+            return True, f"P{self.player_id}: Vida máx. {self.max_hp} HP"
+        if up_id == "speed":
+            self.move_speed = round(self.move_speed + 0.5, 2)
+            return True, f"P{self.player_id}: Velocidad {self.move_speed}"
+        if up_id == "cooldown":
+            self.special_cooldown_duration = max(1.0, round(self.special_cooldown_duration * 0.85, 2))
+            return True, f"P{self.player_id}: Cooldown especial {self.special_cooldown_duration}s"
+
+        return False, "Mejora desconocida"
 
     def set_movement(self, dx: float, dy: float):
         if not self.is_alive:
@@ -61,7 +129,7 @@ class AngelPlayer(arcade.SpriteSolidColor):
         return self.is_alive and self.special_timer <= 0
 
     def reset_special_cooldown(self):
-        self.special_timer = SPECIAL_COOLDOWN
+        self.special_timer = self.special_cooldown_duration
 
     def take_damage(self, amount: int):
         if not self.is_alive or self.invuln_timer > 0:

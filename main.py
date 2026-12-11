@@ -19,8 +19,10 @@ from src.entities.spell import Spell, MeleeSlash
 from src.entities.enemy import Enemy, EnemyProjectile
 from src.entities.companion import NatureCompanion
 from src.entities.boss import BossEncounter
+from src.entities.treasure import RewardBanner
 from src.views.lobby_view import LobbyView
 from src.views.end_view import EndGameView
+from src.views.shop_view import ShopView
 
 
 class GameView(arcade.View):
@@ -49,17 +51,26 @@ class GameView(arcade.View):
         self.mouse_x = SCREEN_WIDTH / 2
         self.mouse_y = SCREEN_HEIGHT / 2
         self.enemies_defeated = 0
+        self.chests_opened = 0
+        self.total_gold_earned = 0
+        self.interact_cooldown = 0.0
+        self.reward_banner = RewardBanner()
 
         self.hud_text = arcade.Text("", 15, SCREEN_HEIGHT - 28, arcade.color.WHITE, 12)
 
     def on_show_view(self):
         self.window.background_color = COLOR_FLOOR
+        self.keys_pressed.clear()
 
     def setup(self):
         self.dungeon = Dungeon()
         self.player_list = arcade.SpriteList()
         self.companion_list = arcade.SpriteList()
         self.enemies_defeated = 0
+        self.chests_opened = 0
+        self.total_gold_earned = 0
+        self.interact_cooldown = 0.0
+        self.reward_banner = RewardBanner()
 
         for idx, cfg in enumerate(self.team_config):
             px = SCREEN_WIDTH / 2 + (idx - 1) * 40
@@ -210,12 +221,39 @@ class GameView(arcade.View):
 
     def _finish_game(self, victory: bool):
         rooms_cleared = sum(1 for r in self.dungeon.rooms.values() if r.cleared)
+        total_chests = sum(1 for r in self.dungeon.rooms.values() if r.chest is not None)
         stats = {
             "rooms_cleared": rooms_cleared,
             "total_rooms": len(self.dungeon.rooms),
             "enemies_defeated": self.enemies_defeated,
+            "chests_opened": self.chests_opened,
+            "total_chests": total_chests,
+            "gold_earned": self.total_gold_earned,
         }
         self.window.show_view(EndGameView(victory, stats, self.team_config, self.controllers))
+
+    def _open_room_chest(self, room):
+        if not room.chest or room.chest.state != "closed":
+            return False
+        gold, message = room.chest.open_chest(self.player_list)
+        if gold > 0:
+            self.chests_opened += 1
+            self.total_gold_earned += gold
+            self.reward_banner.show(message, duration=2.8, color=arcade.color.GOLD)
+            return True
+        return False
+
+    def _try_interact(self):
+        room = self.dungeon.current_room
+        if room.chest and room.chest.state == "closed" and room.chest.is_player_nearby(self.player_list):
+            if self._open_room_chest(room):
+                return
+
+        if room.shopkeeper:
+            nearby_player = room.shopkeeper.get_nearby_player(self.player_list)
+            if nearby_player is not None:
+                idx = list(self.player_list).index(nearby_player)
+                self.window.show_view(ShopView(self, initial_player_idx=idx))
 
     def _update_inputs(self):
         for player in self.player_list:
@@ -241,6 +279,9 @@ class GameView(arcade.View):
                     self._shoot_spell(player, player.center_x + player.aim_dx * 100, player.center_y + player.aim_dy * 100)
                 if ctrl.b:
                     self._use_special_ability(player, player.center_x + player.aim_dx * 100, player.center_y + player.aim_dy * 100)
+                if getattr(ctrl, "x", False) and self.interact_cooldown <= 0:
+                    self.interact_cooldown = 0.35
+                    self._try_interact()
 
     def _get_nearest_alive_player(self, x: float, y: float):
         alive = [p for p in self.player_list if p.is_alive]
@@ -258,6 +299,7 @@ class GameView(arcade.View):
         room.door_triggers.draw()
         room.wall_list.draw()
         room.decor_list.draw()
+        room.interactive_list.draw()
 
         # Dibujar trampas y Jefe
         self.crusher_list.draw()
@@ -278,6 +320,11 @@ class GameView(arcade.View):
         for enemy in self.enemy_list:
             enemy.draw_hp_bar()
 
+        if room.chest:
+            room.chest.draw_prompt(self.player_list)
+        if room.shopkeeper:
+            room.shopkeeper.draw_overlay(self.player_list)
+
         if room.is_boss_room:
             status = "JEFE FINAL"
         elif room.trap_configs:
@@ -287,9 +334,10 @@ class GameView(arcade.View):
         else:
             status = f"Enemigos: {len(self.enemy_list)}"
 
-        team_info = " | ".join([f"P{p.player_id}({p.element[:3].upper()}): {p.hp}" for p in self.player_list])
+        team_info = " | ".join([f"P{p.player_id}({p.element[:3].upper()}): {p.hp}HP {p.gold}g" for p in self.player_list])
         self.hud_text.text = f"Sala {room.coords} ({status}) | {team_info}"
         self.hud_text.draw()
+        self.reward_banner.draw()
 
     def on_update(self, delta_time: float):
         if not any(p.is_alive for p in self.player_list):
@@ -297,6 +345,9 @@ class GameView(arcade.View):
             return
 
         room = self.dungeon.current_room
+        self.reward_banner.update(delta_time)
+        if self.interact_cooldown > 0:
+            self.interact_cooldown = max(0.0, self.interact_cooldown - delta_time)
         self._update_inputs()
 
         for player, engine in self.player_physics:
@@ -437,12 +488,21 @@ class GameView(arcade.View):
                 ):
                     spell.remove_from_sprite_lists()
 
-        # Desbloquear puertas en salas normales
+        # Desbloquear puertas y cofre en salas normales
         if not room.cleared and not room.is_boss_room and len(self.enemy_list) == 0:
             room.unlock_doors()
+            if room.chest and room.chest.state == "closed":
+                self.reward_banner.show("¡Sala limpia! El cofre del tesoro se ha desbloqueado", duration=2.2, color=arcade.color.LIME_GREEN)
             if all(r.cleared for r in self.dungeon.rooms.values()):
                 self._finish_game(victory=True)
                 return
+
+        # Abrir cofre al tocarlo directamente (además de E / X)
+        if room.chest and room.chest.state == "closed":
+            for player in self.player_list:
+                if player.is_alive and arcade.check_for_collision(player, room.chest):
+                    self._open_room_chest(room)
+                    break
 
         # Cruzar puerta
         if room.cleared:
@@ -465,6 +525,8 @@ class GameView(arcade.View):
 
         if key == arcade.key.SPACE:
             self._use_special_ability(self.player_list[0], self.mouse_x, self.mouse_y)
+        elif key in (arcade.key.E, arcade.key.RSHIFT):
+            self._try_interact()
 
         for player in self.player_list:
             if player.input_type == "kb2":

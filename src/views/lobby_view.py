@@ -14,6 +14,7 @@ CLASS_DISPLAY_NAMES = {
     "fuego": "Tabula (Mago fuego)",
     "naturaleza": "Sofia (Maga Naturaleza)",
     "oscuridad": "Vicky (Maga Oscuridad)",
+    "rayo": "Mago de Rayo",
 }
 
 
@@ -44,13 +45,33 @@ class LobbyView(arcade.View):
         self.title_text = arcade.Text(
             "SELECCIÓN DE PERSONAJES (1 - 4 JUGADORES)",
             SCREEN_WIDTH / 2, SCREEN_HEIGHT - 60,
-            arcade.color.GOLD, 24, anchor_x="center", bold=True
+            arcade.color.GOLD, 24, anchor_x="center", bold=True,
         )
         self.start_text = arcade.Text(
             "Presiona ENTER para entrar a la mazmorra",
             SCREEN_WIDTH / 2, 45,
-            arcade.color.WHITE, 16, anchor_x="center"
+            arcade.color.WHITE, 16, anchor_x="center",
         )
+
+        # Textos reutilizables por tarjeta (evita arcade.draw_text en on_draw)
+        self.card_w, self.card_h = 200, 300
+        self.card_gap = 24
+        self.card_start_x = (SCREEN_WIDTH - (self.card_w * 4 + self.card_gap * 3)) / 2
+        self.card_y = 110
+
+        self.slot_texts = []
+        for i, slot in enumerate(self.slots):
+            cx = self.card_start_x + i * (self.card_w + self.card_gap) + self.card_w / 2
+            y = self.card_y
+            self.slot_texts.append({
+                "header": arcade.Text(f"JUGADOR {slot['id']}", cx, y + self.card_h - 35, arcade.color.WHITE, 16, anchor_x="center", bold=True),
+                "name": arcade.Text("", cx, y + 68, arcade.color.WHITE, 10, anchor_x="center", bold=True),
+                "rol": arcade.Text("", cx, y + 50, arcade.color.LIGHT_GRAY, 10, anchor_x="center"),
+                "stats": arcade.Text("", cx, y + 32, arcade.color.WHITE, 10, anchor_x="center"),
+                "ready": arcade.Text("LISTO", cx, y + 10, arcade.color.LIME_GREEN, 11, anchor_x="center", bold=True),
+                "empty": arcade.Text("VACÍO", cx, y + 150, arcade.color.GRAY, 16, anchor_x="center"),
+                "hint": arcade.Text(slot["hint"], cx, y + 12, arcade.color.LIGHT_GRAY, 8, anchor_x="center"),
+            })
 
     def _assign_controllers(self):
         start_slot = 2 if len(self.controllers) <= 2 else 1
@@ -68,14 +89,15 @@ class LobbyView(arcade.View):
         self.title_text.draw()
         self.start_text.draw()
 
-        card_w, card_h = 200, 300
-        gap = 24
-        start_x = (SCREEN_WIDTH - (card_w * 4 + gap * 3)) / 2
+        card_w, card_h = self.card_w, self.card_h
+        gap = self.card_gap
+        start_x = self.card_start_x
+        y = self.card_y
 
         for i, slot in enumerate(self.slots):
             x = start_x + i * (card_w + gap)
-            y = 110
             cx = x + card_w / 2
+            texts = self.slot_texts[i]
 
             el_key = CLASS_KEYS[slot["class_idx"]]
             stats = ANGEL_CLASSES[el_key]
@@ -92,31 +114,50 @@ class LobbyView(arcade.View):
                 img_h = card_h - 110
                 arcade.draw_texture_rect(
                     illustration_tex,
-                    arcade.LBWH(x + padding, img_y, card_w - padding * 2, img_h)
+                    arcade.LBWH(x + padding, img_y, card_w - padding * 2, img_h),
                 )
                 arcade.draw_lbwh_rectangle_filled(x + padding, y + padding, card_w - padding * 2, 85, (18, 15, 25, 210))
 
             arcade.draw_lbwh_rectangle_outline(x, y, card_w, card_h, border_color, 3)
-            arcade.draw_text(f"JUGADOR {slot['id']}", cx, y + card_h - 35, arcade.color.WHITE, 16, anchor_x="center", bold=True)
+            texts["header"].draw()
 
             if slot["joined"]:
                 display_name = CLASS_DISPLAY_NAMES.get(el_key, el_key.upper())
                 if illustration_tex:
-                    arcade.draw_text(display_name, cx, y + 68, stats["color"], 10, anchor_x="center", bold=True)
-                    arcade.draw_text(stats["rol"], cx, y + 50, arcade.color.LIGHT_GRAY, 10, anchor_x="center")
-                    arcade.draw_text(f"HP: {stats['hp']}  |  DMG: {stats['damage']}", cx, y + 32, arcade.color.WHITE, 10, anchor_x="center")
-                    arcade.draw_text("LISTO", cx, y + 10, arcade.color.LIME_GREEN, 11, anchor_x="center", bold=True)
+                    texts["name"].text = display_name
+                    texts["name"].color = stats["color"]
+                    texts["name"].y = y + 68
+                    texts["rol"].text = stats["rol"]
+                    texts["rol"].y = y + 50
+                    texts["rol"].font_size = 10
+                    texts["stats"].text = f"HP: {stats['hp']}  |  DMG: {stats['damage']}"
+                    texts["stats"].y = y + 32
+                    texts["stats"].font_size = 10
+                    texts["ready"].y = y + 10
+                    texts["ready"].font_size = 11
                 else:
                     arcade.draw_lbwh_rectangle_filled(cx - 28, y + 175, 56, 56, stats["color"])
-                    arcade.draw_text(display_name, cx, y + 140, stats["color"], 10, anchor_x="center", bold=True)
-                    arcade.draw_text(stats["rol"], cx, y + 115, arcade.color.LIGHT_GRAY, 12, anchor_x="center")
-                    arcade.draw_text(f"HP: {stats['hp']}  |  DMG: {stats['damage']}", cx, y + 80, arcade.color.WHITE, 11, anchor_x="center")
-                    arcade.draw_text("LISTO", cx, y + 40, arcade.color.LIME_GREEN, 13, anchor_x="center", bold=True)
+                    texts["name"].text = display_name
+                    texts["name"].color = stats["color"]
+                    texts["name"].y = y + 140
+                    texts["rol"].text = stats["rol"]
+                    texts["rol"].y = y + 115
+                    texts["rol"].font_size = 12
+                    texts["stats"].text = f"HP: {stats['hp']}  |  DMG: {stats['damage']}"
+                    texts["stats"].y = y + 80
+                    texts["stats"].font_size = 11
+                    texts["ready"].y = y + 40
+                    texts["ready"].font_size = 13
+
+                texts["name"].draw()
+                texts["rol"].draw()
+                texts["stats"].draw()
+                texts["ready"].draw()
             else:
-                arcade.draw_text("VACÍO", cx, y + 150, arcade.color.GRAY, 16, anchor_x="center")
+                texts["empty"].draw()
 
             if not illustration_tex:
-                arcade.draw_text(slot["hint"], cx, y + 12, arcade.color.LIGHT_GRAY, 8, anchor_x="center")
+                texts["hint"].draw()
 
     def on_update(self, delta_time: float):
         for i, slot in enumerate(self.slots):
