@@ -11,6 +11,7 @@ if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 import arcade
+from arcade.types import LBWH, LRBT
 from src.config import (
     SCREEN_WIDTH,
     SCREEN_HEIGHT,
@@ -1369,12 +1370,17 @@ class GameView(arcade.View):
 
                 rx = ctrl.rightx if abs(ctrl.rightx) > CONTROLLER_DEADZONE else 0
                 ry = -ctrl.righty if abs(ctrl.righty) > CONTROLLER_DEADZONE else 0
+                aim_x = player.center_x + (rx if (rx != 0 or ry != 0) else player.aim_dx) * 120
+                aim_y = player.center_y + (ry if (rx != 0 or ry != 0) else player.aim_dy) * 120
+
                 if rx != 0 or ry != 0:
-                    self._shoot_spell(player, player.center_x + rx * 100, player.center_y + ry * 100)
-                elif ctrl.a:
-                    self._shoot_spell(player, player.center_x + player.aim_dx * 100, player.center_y + player.aim_dy * 100)
+                    self._shoot_spell(player, aim_x, aim_y)
+                elif ctrl.a or getattr(ctrl, "righttrigger", 0.0) > 0.55:
+                    self._shoot_spell(player, aim_x, aim_y)
                 if ctrl.b:
-                    self._use_special_ability(player, player.center_x + player.aim_dx * 100, player.center_y + player.aim_dy * 100)
+                    self._use_special_ability(player, aim_x, aim_y)
+                if getattr(ctrl, "rightshoulder", False) or getattr(ctrl, "leftshoulder", False):
+                    self._use_active_relic(player, aim_x, aim_y)
                 if getattr(ctrl, "x", False) and self.interact_cooldown <= 0:
                     self.interact_cooldown = 0.35
                     self._try_interact(trigger_player=player)
@@ -1396,7 +1402,10 @@ class GameView(arcade.View):
         self.clear()
         room = self.dungeon.current_room
 
-        # Cámara del mundo (sigue al equipo en salas grandes + screen shake)
+        # Cámara del mundo (sigue al equipo en salas grandes + escalado TV/F11 + screen shake)
+        if hasattr(self.window, "apply_viewport_to_camera"):
+            self.window.apply_viewport_to_camera(self.world_camera)
+            self.window.apply_viewport_to_camera(self.ui_camera)
         ox, oy = self.vfx.shake_offset
         self.world_camera.position = (self.cam_x + ox, self.cam_y + oy)
         self.world_camera.use()
@@ -1622,6 +1631,27 @@ class GameView(arcade.View):
     def on_update(self, delta_time: float):
         if (self.lore_plaque_overlay.is_open or self.stage_welcome.is_active or self.mnemosiel_dialogue.is_open) and self.server is None:
             self.stage_welcome.update(delta_time)
+            if self.interact_cooldown > 0:
+                self.interact_cooldown = max(0.0, self.interact_cooldown - delta_time)
+            else:
+                # Permitir cerrar carteles y avanzar diálogos desde el sillón con cualquier mando Xbox (A/B/Start)
+                for ctrl in self.controllers:
+                    if not ctrl:
+                        continue
+                    if getattr(ctrl, "a", False) or getattr(ctrl, "start", False):
+                        self.interact_cooldown = 0.35
+                        if self.mnemosiel_dialogue.is_open:
+                            act = self.mnemosiel_dialogue.advance()
+                            self._handle_mnemosiel_action(act)
+                        elif self.stage_welcome.is_active:
+                            self.stage_welcome.dismiss()
+                        elif self.lore_plaque_overlay.is_open:
+                            self.lore_plaque_overlay.close()
+                        break
+                    if getattr(ctrl, "b", False) and self.mnemosiel_dialogue.is_open:
+                        self.interact_cooldown = 0.35
+                        self.mnemosiel_dialogue.prev_page()
+                        break
             return
 
         self._enforce_test_mode_immortality()
@@ -2262,6 +2292,83 @@ class GameView(arcade.View):
             self._use_special_ability(p1, wx, wy)
 
 
+class AngelDungeonWindow(arcade.Window):
+    """Ventana principal con Pantalla Completa [F11 / Alt+Enter] y escalado 16:9 nítido para TV."""
+
+    LOGICAL_PROJ = LRBT(-SCREEN_WIDTH / 2.0, SCREEN_WIDTH / 2.0, -SCREEN_HEIGHT / 2.0, SCREEN_HEIGHT / 2.0)
+
+    def __init__(self, width: int = SCREEN_WIDTH, height: int = SCREEN_HEIGHT, title: str = SCREEN_TITLE, **kwargs):
+        super().__init__(width, height, title, resizable=True, **kwargs)
+        self.viewport_rect = LBWH(0, 0, width, height)
+        self.logical_ui_camera = arcade.camera.Camera2D(
+            viewport=self.viewport_rect,
+            projection=self.LOGICAL_PROJ,
+            position=(SCREEN_WIDTH / 2.0, SCREEN_HEIGHT / 2.0),
+            window=self,
+        )
+        self._recompute_viewport(width, height)
+
+    def _recompute_viewport(self, width: int, height: int):
+        w = max(1, int(width))
+        h = max(1, int(height))
+        target_aspect = SCREEN_WIDTH / SCREEN_HEIGHT
+        cur_aspect = w / h
+        if cur_aspect >= target_aspect:
+            vh = h
+            vw = int(round(h * target_aspect))
+        else:
+            vw = w
+            vh = int(round(w / target_aspect))
+        vx = (w - vw) // 2
+        vy = (h - vh) // 2
+        self.viewport_rect = LBWH(vx, vy, max(1, vw), max(1, vh))
+        self.logical_ui_camera.viewport = self.viewport_rect
+        self.logical_ui_camera.projection = self.LOGICAL_PROJ
+
+    def apply_viewport_to_camera(self, cam: arcade.camera.Camera2D):
+        cam.viewport = self.viewport_rect
+        cam.projection = self.LOGICAL_PROJ
+
+    def toggle_fullscreen(self):
+        self.set_fullscreen(not self.fullscreen)
+        self._recompute_viewport(self.width, self.height)
+
+    def on_resize(self, width: int, height: int):
+        super().on_resize(width, height)
+        self._recompute_viewport(width, height)
+
+    def _to_logical_xy(self, x: float, y: float) -> tuple[float, float]:
+        vx = self.viewport_rect.left
+        vy = self.viewport_rect.bottom
+        vw = max(1.0, self.viewport_rect.width)
+        vh = max(1.0, self.viewport_rect.height)
+        lx = ((x - vx) / vw) * SCREEN_WIDTH
+        ly = ((y - vy) / vh) * SCREEN_HEIGHT
+        return max(0.0, min(float(SCREEN_WIDTH), lx)), max(0.0, min(float(SCREEN_HEIGHT), ly))
+
+    def on_draw(self):
+        # Limpiar toda la ventana en negro (bandas limpias si la pantalla no es 16:9) y activar proyección lógica 960x540
+        self.ctx.viewport = (0, 0, max(1, self.width), max(1, self.height))
+        self.clear(color=(0, 0, 0, 255))
+        self.logical_ui_camera.position = (SCREEN_WIDTH / 2.0, SCREEN_HEIGHT / 2.0)
+        self.logical_ui_camera.use()
+        super().on_draw()
+
+    def on_key_press(self, symbol: int, modifiers: int):
+        if symbol == arcade.key.F11 or (symbol == arcade.key.ENTER and (modifiers & arcade.key.MOD_ALT)):
+            self.toggle_fullscreen()
+            return
+        super().on_key_press(symbol, modifiers)
+
+    def on_mouse_motion(self, x: int, y: int, dx: int, dy: int):
+        lx, ly = self._to_logical_xy(x, y)
+        super().on_mouse_motion(lx, ly, dx, dy)
+
+    def on_mouse_press(self, x: int, y: int, button: int, modifiers: int):
+        lx, ly = self._to_logical_xy(x, y)
+        super().on_mouse_press(lx, ly, button, modifiers)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Angel Dungeon — La Tumba de Tabula")
     parser.add_argument("--stage", type=int, default=None, help="Iniciar directamente en el Stage N (1..7) para pruebas.")
@@ -2270,7 +2377,7 @@ def main():
     parser.add_argument("--test", "--dev", dest="test_mode", action="store_true", help="Modo prueba: sin muerte, [H] restaura vida al 100%% y [1-7] cambia de stage.")
     args, _unknown = parser.parse_known_args()
 
-    window = arcade.Window(SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE)
+    window = AngelDungeonWindow(SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE)
 
     controllers = []
     for ctrl in arcade.get_controllers():

@@ -57,6 +57,9 @@ class LobbyView(arcade.View):
             ]
 
         self.class_textures = _load_portrait_textures()
+        # Con 4 mandos: todos juegan con control (P1..P4). Con 1-3 mandos: TAB / Back alterna Modo Sillón (Mandos desde P1)
+        self.couch_mode = (not self.is_online_host) and (len(self.controllers) >= 4)
+        self._couch_toggle_cd = 0.0
         if not self.is_online_host:
             self._assign_controllers()
         self.pad_cooldown = [0.0] * 4
@@ -74,18 +77,18 @@ class LobbyView(arcade.View):
         info_str = (
             f"Comparte tu dirección: {server.local_ip}:{server.port}  (o tu IP Tailscale / Playit.gg)  ·  [ESC] Cancelar"
             if self.is_online_host
-            else "[ESC] Volver al Menú Principal"
+            else self._build_local_info_str()
         )
         self.net_info_text = arcade.Text(
             info_str,
             SCREEN_WIDTH / 2, SCREEN_HEIGHT - 78,
             arcade.color.CYAN if self.is_online_host else arcade.color.LIGHT_GRAY,
-            11, anchor_x="center", bold=self.is_online_host,
+            10.5, anchor_x="center", bold=True,
         )
         self.start_text = arcade.Text(
-            "Presiona ENTER para entrar a la mazmorra",
+            "Presiona [ENTER] o [START en mando] para entrar a la mazmorra  ·  [F11] Pantalla Completa",
             SCREEN_WIDTH / 2, 42,
-            arcade.color.WHITE, 15, anchor_x="center",
+            arcade.color.WHITE, 13, anchor_x="center",
         )
 
         self.card_w, self.card_h = 200, 300
@@ -116,13 +119,77 @@ class LobbyView(arcade.View):
                     self.slots[idx]["input_type"] = "net"
             self._broadcast_lobby_state()
 
+    def _build_local_info_str(self) -> str:
+        n_ctrl = len(self.controllers)
+        if n_ctrl == 0:
+            return "[ESC] Menú  ·  Sin mandos detectados (conecta mandos Xbox antes de abrir)  ·  [F11] Pantalla Completa"
+        if n_ctrl >= 4:
+            return f"MODO TV 4 MANDOS ({n_ctrl} detectados): P1-P4 con mando (A: Unirse, Stick: Clase, START: Iniciar)"
+        mode_lbl = "MODO SILLÓN (Mandos desde P1)" if self.couch_mode else "MODO MIXTO (P1 Teclado + Mandos)"
+        return f"{mode_lbl} · {n_ctrl} mando(s) · [TAB / BACK] Cambiar P1 Teclado/Mando · [START] Iniciar"
+
     def _assign_controllers(self):
-        start_slot = 2 if len(self.controllers) <= 2 else 1
+        # Resetear tipos de entrada base
+        defaults = [
+            ("kb1", "A/D: Clase"),
+            ("kb2", "F2: Unirse | Flechas: Clase"),
+            ("pad", "Control: A Unirse | Stick: Clase"),
+            ("pad", "Control: A Unirse | Stick: Clase"),
+        ]
+        for i, (itype, htxt) in enumerate(defaults):
+            self.slots[i]["input_type"] = itype
+            self.slots[i]["controller"] = None
+            self.slots[i]["hint"] = htxt
+
+        n_ctrl = len(self.controllers)
+        if n_ctrl == 0:
+            return
+
+        # 4+ mandos o Modo Sillón -> asignar mandos desde P1 (slot 0)!
+        if n_ctrl >= 4 or self.couch_mode:
+            start_slot = 0
+        elif n_ctrl == 3:
+            start_slot = 1  # P1 Teclado + P2, P3, P4 Mandos = 4 jugadores!
+        else:
+            start_slot = 2  # P1 Teclado, P2 Teclado, P3-P4 Mandos
+
         for i, ctrl in enumerate(self.controllers):
             idx = start_slot + i
             if idx < 4:
                 self.slots[idx]["input_type"] = "pad"
                 self.slots[idx]["controller"] = ctrl
+                self.slots[idx]["hint"] = f"Mando {i + 1}: A Unirse | Stick: Clase"
+                if idx == 0:
+                    self.slots[0]["joined"] = True
+
+        # Si estamos en Modo Sillón con 3 mandos, dejar P4 disponible para teclado (F2) por si se suma un 4to en laptop
+        if self.couch_mode and n_ctrl < 4:
+            self.slots[n_ctrl]["input_type"] = "kb1"
+            self.slots[n_ctrl]["hint"] = "Teclado (F2 Unirse | A/D Clase)"
+
+        if hasattr(self, "slot_texts"):
+            for i, s in enumerate(self.slots):
+                self.slot_texts[i]["hint"].text = s["hint"]
+        if hasattr(self, "net_info_text") and not self.is_online_host:
+            self.net_info_text.text = self._build_local_info_str()
+
+    def _start_game(self):
+        selected = [
+            {
+                "id": s["id"],
+                "element": CLASS_KEYS[s["class_idx"]],
+                "input_type": s["input_type"],
+                "controller": s["controller"],
+            }
+            for s in self.slots if s["joined"]
+        ]
+        if selected:
+            if self.server:
+                self.server.broadcast({"type": "start_game"})
+            from main import GameView
+            game_view = GameView(selected, self.controllers, server=self.server)
+            game_view.setup()
+            self.window.show_view(game_view)
 
     def _broadcast_lobby_state(self):
         if not self.server:
@@ -242,6 +309,9 @@ class LobbyView(arcade.View):
                 self._broadcast_lobby_state()
 
         if not self.is_online_host:
+            if self._couch_toggle_cd > 0:
+                self._couch_toggle_cd = max(0.0, self._couch_toggle_cd - delta_time)
+
             for i, slot in enumerate(self.slots):
                 if self.pad_cooldown[i] > 0:
                     self.pad_cooldown[i] -= delta_time
@@ -251,12 +321,22 @@ class LobbyView(arcade.View):
                 if not ctrl:
                     continue
 
+                if getattr(ctrl, "back", False) and self._couch_toggle_cd <= 0 and 1 <= len(self.controllers) < 4:
+                    self.couch_mode = not self.couch_mode
+                    self._assign_controllers()
+                    self._couch_toggle_cd = 0.45
+                    return
+                if getattr(ctrl, "start", False) and slot["joined"]:
+                    self._start_game()
+                    return
                 if ctrl.a and not slot["joined"]:
                     slot["joined"] = True
                     self.pad_cooldown[i] = 0.3
                 elif ctrl.b and slot["joined"]:
-                    slot["joined"] = False
-                    self.pad_cooldown[i] = 0.3
+                    # Evitar que P1 se quede vacío si es el único jugador unido
+                    if sum(1 for s in self.slots if s["joined"]) > 1:
+                        slot["joined"] = False
+                        self.pad_cooldown[i] = 0.3
                 elif slot["joined"] and abs(ctrl.leftx) > CONTROLLER_DEADZONE:
                     step = 1 if ctrl.leftx > 0 else -1
                     slot["class_idx"] = (slot["class_idx"] + step) % len(CLASS_KEYS)
@@ -270,36 +350,30 @@ class LobbyView(arcade.View):
             self.window.show_view(MainMenuView(self.controllers))
             return
 
+        if not self.is_online_host and key == arcade.key.TAB and 1 <= len(self.controllers) < 4:
+            self.couch_mode = not self.couch_mode
+            self._assign_controllers()
+            return
+
+        kb1_slot = next((s for s in self.slots if s["input_type"] == "kb1"), self.slots[0])
         if key == arcade.key.A:
-            self.slots[0]["class_idx"] = (self.slots[0]["class_idx"] - 1) % len(CLASS_KEYS)
+            kb1_slot["class_idx"] = (kb1_slot["class_idx"] - 1) % len(CLASS_KEYS)
             self._broadcast_lobby_state()
         elif key == arcade.key.D:
-            self.slots[0]["class_idx"] = (self.slots[0]["class_idx"] + 1) % len(CLASS_KEYS)
+            kb1_slot["class_idx"] = (kb1_slot["class_idx"] + 1) % len(CLASS_KEYS)
             self._broadcast_lobby_state()
         elif not self.is_online_host and key == arcade.key.F2:
-            self.slots[1]["joined"] = not self.slots[1]["joined"]
-            self.slots[1]["input_type"] = "kb2"
-        elif not self.is_online_host and key == arcade.key.LEFT and self.slots[1]["joined"]:
+            # Unir/sacar el slot secundario de teclado (kb2 o el slot libre en Modo Sillón)
+            target_s = next((s for s in self.slots if s["input_type"] == "kb2"), kb1_slot if self.couch_mode else self.slots[1])
+            target_s["joined"] = not target_s["joined"]
+            if not self.couch_mode and target_s is self.slots[1] and target_s["controller"] is None:
+                target_s["input_type"] = "kb2"
+        elif not self.is_online_host and key == arcade.key.LEFT and self.slots[1]["joined"] and self.slots[1]["input_type"] == "kb2":
             self.slots[1]["class_idx"] = (self.slots[1]["class_idx"] - 1) % len(CLASS_KEYS)
-        elif not self.is_online_host and key == arcade.key.RIGHT and self.slots[1]["joined"]:
+        elif not self.is_online_host and key == arcade.key.RIGHT and self.slots[1]["joined"] and self.slots[1]["input_type"] == "kb2":
             self.slots[1]["class_idx"] = (self.slots[1]["class_idx"] + 1) % len(CLASS_KEYS)
         elif key == arcade.key.ENTER:
-            selected = [
-                {
-                    "id": s["id"],
-                    "element": CLASS_KEYS[s["class_idx"]],
-                    "input_type": s["input_type"],
-                    "controller": s["controller"],
-                }
-                for s in self.slots if s["joined"]
-            ]
-            if selected:
-                if self.server:
-                    self.server.broadcast({"type": "start_game"})
-                from main import GameView
-                game_view = GameView(selected, self.controllers, server=self.server)
-                game_view.setup()
-                self.window.show_view(game_view)
+            self._start_game()
 
 
 class OnlineLobbyClientView(arcade.View):

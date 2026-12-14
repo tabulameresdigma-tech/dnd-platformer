@@ -75,11 +75,11 @@ class MainMenuView(arcade.View):
             bold=True,
         )
         self.hint_text = arcade.Text(
-            "[W/S o Flechas] Elegir  |  [ENTER / Click / A] Confirmar  |  [M] Silenciar Audio",
+            "[W/S o Flechas] Elegir  |  [ENTER / Click / A] Confirmar  |  [F11] Pantalla Completa  |  [M] Audio",
             SCREEN_WIDTH / 2,
             36,
             arcade.color.LIGHT_GRAY,
-            11,
+            10.5,
             anchor_x="center",
         )
 

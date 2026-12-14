@@ -25,6 +25,7 @@ class PauseView(arcade.View):
 
         self.options = [
             "Reanudar partida",
+            "Pantalla Completa [F11]",
             "Audio",
             "Configurar Controles",
             "Reiniciar mazmorra",
@@ -32,10 +33,10 @@ class PauseView(arcade.View):
         ]
 
         btn_w = 340
-        btn_h = 40
-        gap = 10
+        btn_h = 36
+        gap = 8
         start_x = 80
-        top_y = SCREEN_HEIGHT - 155
+        top_y = SCREEN_HEIGHT - 142
 
         self.btn_rects = []
         self.btn_texts = []
@@ -89,9 +90,10 @@ class PauseView(arcade.View):
             ("Jugador 2 (Teclado):", arcade.color.SPRING_GREEN),
             (f"  Flechas: Mover  |  J: Atacar  |  K: Especial  |  [{rk2}]: Reliquia", arcade.color.LIGHT_GRAY),
             ("  Shift Der / L: Interactuar / Poción", arcade.color.LIGHT_GRAY),
-            ("Mandos (P3 / P4):", arcade.color.CYAN),
-            ("  Stick Izq: Mover  |  Stick Der/A: Atacar  |  B: Esp  |  X/Y: Int/Poc", arcade.color.LIGHT_GRAY),
-            ("Generales: [ESC] Pausa   |   [M] Silenciar Audio", arcade.color.GOLD),
+            ("Mandos (Xbox / Switch / PC):", arcade.color.CYAN),
+            ("  Stick Izq: Mover | Stick Der/A/RT: Atacar | B: Especial", arcade.color.LIGHT_GRAY),
+            ("  RB / LB: Reliquia Activa | X: Interactuar | Y: Poción", arcade.color.GOLD),
+            ("Generales: [F11] Pantalla Completa | [ESC] Pausa | [M] Audio", arcade.color.GOLD),
         ]
         self.control_texts = []
         for i, (line, col) in enumerate(control_lines):
@@ -122,16 +124,21 @@ class PauseView(arcade.View):
         if idx == 0:
             self.window.show_view(self.game_view)
         elif idx == 1:
-            audio.toggle_mute()
+            if hasattr(self.window, "toggle_fullscreen"):
+                self.window.toggle_fullscreen()
+            else:
+                self.window.set_fullscreen(not self.window.fullscreen)
         elif idx == 2:
+            audio.toggle_mute()
+        elif idx == 3:
             from src.views.controls_view import ControlsView
             self.window.show_view(ControlsView(self))
-        elif idx == 3:
+        elif idx == 4:
             from main import GameView
             gv = GameView(self.game_view.team_config, self.game_view.controllers, server=self.game_view.server)
             gv.setup()
             self.window.show_view(gv)
-        elif idx == 4:
+        elif idx == 5:
             audio.stop_music()
             if self.game_view.server:
                 self.game_view.server.broadcast({"type": "return_lobby"})
@@ -150,6 +157,8 @@ class PauseView(arcade.View):
             arcade.draw_lbwh_rectangle_outline(rx, ry, rw, rh, border, 2 if is_sel else 1)
 
             if idx == 1:
+                self.btn_texts[idx].text = f"Pantalla: {'COMPLETA' if self.window.fullscreen else 'VENTANA'} [F11]"
+            elif idx == 2:
                 self.btn_texts[idx].text = f"Audio: {'SILENCIADO' if audio.muted else 'ACTIVADO'} [M]"
             self.btn_texts[idx].color = arcade.color.GOLD if is_sel else arcade.color.WHITE
             self.btn_texts[idx].draw()

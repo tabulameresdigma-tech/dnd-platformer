@@ -354,6 +354,8 @@ class OnlineClientView(arcade.View):
                     dx = ctrl.leftx
                 if abs(ctrl.lefty) > CONTROLLER_DEADZONE:
                     dy = -ctrl.lefty
+                if getattr(ctrl, "rightshoulder", False) or getattr(ctrl, "leftshoulder", False):
+                    self._pending_relic = True
 
         aim_wx = self.cam_x - SCREEN_WIDTH / 2.0 + self.mouse_x
         aim_wy = self.cam_y - SCREEN_HEIGHT / 2.0 + self.mouse_y
@@ -465,6 +467,9 @@ class OnlineClientView(arcade.View):
             return
 
         # Cámara del mundo (sigue al jugador local en salas grandes + screen shake)
+        if hasattr(self.window, "apply_viewport_to_camera"):
+            self.window.apply_viewport_to_camera(self.world_camera)
+            self.window.apply_viewport_to_camera(self.ui_camera)
         ox, oy = self.vfx.shake_offset
         self.world_camera.position = (self.cam_x + ox, self.cam_y + oy)
         self.world_camera.use()
