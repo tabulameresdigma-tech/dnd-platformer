@@ -38,14 +38,15 @@ class MainMenuView(arcade.View):
             "Jugar Local (1 - 4 jugadores en esta PC)",
             "Crear Partida Online (Host)",
             "Unirse a Partida Online (Cliente)",
+            "Controles (Tecla de Reliquia y Acciones)",
             "Salir",
         ]
 
         btn_w = 430
-        btn_h = 46
-        gap = 14
+        btn_h = 44
+        gap = 12
         start_x = (SCREEN_WIDTH - btn_w) / 2
-        top_y = SCREEN_HEIGHT - 228
+        top_y = SCREEN_HEIGHT - 216
 
         self.btn_rects = []
         self.btn_texts = []
@@ -102,6 +103,9 @@ class MainMenuView(arcade.View):
         elif idx == 2:
             self.window.show_view(JoinOnlineView(self.controllers))
         elif idx == 3:
+            from src.views.controls_view import ControlsView
+            self.window.show_view(ControlsView(self))
+        elif idx == 4:
             arcade.exit()
 
     def on_draw(self):

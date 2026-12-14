@@ -37,7 +37,7 @@ class NatureCompanion(AnimatedSprite):
             self.change_x = 0
             self.change_y = 0
 
-    def update_ai(self, delta_time: float, enemy_list: arcade.SpriteList) -> bool:
+    def update_ai(self, delta_time: float, enemy_list: arcade.SpriteList, on_kill=None) -> bool:
         """
         Actualiza movimiento y ataque cuerpo a cuerpo.
         Devuelve True si derrotó a un enemigo en este frame.
@@ -70,7 +70,10 @@ class NatureCompanion(AnimatedSprite):
                 self.attack_timer = self.attack_cooldown
                 self.trigger_attack_animation(0.2)
                 if target_enemy.apply_element_hit("naturaleza", self.damage):
-                    target_enemy.remove_from_sprite_lists()
+                    if on_kill is not None:
+                        on_kill(target_enemy)
+                    else:
+                        target_enemy.remove_from_sprite_lists()
                     killed = True
         else:
             self._move_towards(self.owner.center_x, self.owner.center_y, stop_distance=42)

@@ -1,6 +1,33 @@
 # Angel Dungeon — La Tumba de Tabula
 
-Juego cooperativo top-down 2D (1–4 jugadores) en Python + Arcade 3, con 5 clases, combos elementales, niveles procedurales aleatorios, cofres de oro cooperativo, tienda de mejoras, pociones, jefe por niveles y **multijugador local + online Host–Cliente**.
+Juego cooperativo top-down 2D (1–4 jugadores) en Python + Arcade 3, con 5 clases, combos elementales, calabozos procedurales extensos (12–18 salas con salones grandes y cámara tipo *Binding of Isaac*), salas de trampas intensas (incluyendo Tiras de Fuego Giratorias), **13 arquetipos de enemigos + 4 Mini-Ecos de Jefes**, **5 Mini-Bosses**, **11 Reliquias Activas y Pasivas**, **controles configurables**, **7 jefes cósmico-filosóficos únicos**, misión de lore con **Mnemosiel** y el **Laberinto del Olvido**, y **multijugador local + online Host–Cliente**.
+
+---
+
+## Los 7 Stages y Jefes Cósmico-Filosóficos
+
+Cada stage cuenta con su presentación en pantalla, una puerta temática única y una **Placa de Lore** interactiva antes del combate:
+
+1. **Stage 1 (*Umbral de la Tumba*) — Umbrael, el Eclipse de la Caverna** *(Eclipse · Alegoría de la Caverna)*
+2. **Stage 2 (*Galería de las Cenizas*) — Cineris, la Nova del Devenir** *(Supernova · Panta Rhei de Heráclito)*
+3. **Stage 3 (*Salón de los Eternos*) — Aión, el Púlsar del Retorno** *(Púlsar · El Eterno Retorno, 7 ciclos)*
+4. **Stage 4 (*Cripta del Fuego Antiguo*) — Nomos, el Cuásar de Laplace** *(Cuásar · Determinismo vs. Libre Albedrío)*
+5. **Stage 5 (*Cámara del Sello Prohibido*) — Nihil, el Horizonte de Sucesos** *(Agujero Negro · Nihilismo y el Absurdo)*
+6. **Stage 6 (*Santuario de la Paradoja*) — Aporía, la Nebulosa de la Paradoja** *(Nebulosa Espejo · Aporía Socrática)*
+7. **Stage 7 (*Abismo de Tabula*) — Tabula, la Singularidad Blanca** *(Singularidad · Tabula Rasa)* — incluye a **Mnemosiel, el Ángel de la Luz Fósil** y el stage oculto **Laberinto del Olvido** para desbloquear los Orbes de Memoria.
+
+---
+
+## Expansión *Profundidades del Calabozo*
+
+- **Calabozos más largos y salones con cámara suave**: 12–18 salas por stage mezclando salas estándar (`20×11`) con salones largos y grandes (`32×11`, `20×18`, `28×16`), 2–4 salas de trampas (con muros aplastadores de doble púa, ballestas, tormentas de esferas rebotadoras y **Tiras de Fuego Giratorias estilo Mario Bros**), y **Cámaras del Tesoro Ocultas** detrás de trampas encadenadas.
+- **Nuevos arquetipos, salas temáticas y Mini-Ecos de Jefes**:
+  - Salas puras y combinadas con **Francotiradores** (mira láser), **Tanques de Espada Pesada** (cono amplio), **Toros de Embestida** (aturdimiento contra muros), **Arcanistas** (abanicos + teletransporte), **Kamikazes** (rápidos y explosivos en área) y **Slimes Divisores** (`1 → 2 → 4` rebotando cada vez más rápido).
+  - **4 Mini-Ecos de Jefes** por afinidad de stage: *Diablillo de Espejismo*, *Piromante de Ceniza*, *Centinela Espejo* y *Acólito del Vacío*.
+- **5 Mini-Bosses (Stages 1–5) y 11 Reliquias (5 Activas + 6 Pasivas)**:
+  - **Centauro de la Estampida** (S1, sin cofre) → *Sombrero de la Estampida* (dash de embestida).
+  - **Verdugo Solar** (S2) → *Anillo de Ceniza* · **Relojero del Púlsar** (S3) → *Botas de Mercurio* · **Tejedora de Sombras** (S4) → *Amuleto Vampírico* · **Solipsia, el Eco Solitario** (S5, caos prismático) → *Núcleo de Solipsia*.
+  - Los **Jefes de cada Stage** sueltan **Reliquias Activas** (*Capa del Eclipse*, *Grimorio de la Nova*, *Reloj de Arena de Aión*, *Espejo de Aporía*), mientras los **Mini-Bosses** y las **Cámaras del Tesoro Ocultas** otorgan **Reliquias Pasivas** (*Corona de Órbita*, *Lente del Cuásar*, etc.).
 
 ---
 
@@ -33,16 +60,17 @@ No necesitas servidor de pago. Un jugador actúa como **Host** (puerto TCP `7777
 
 ---
 
-## Controles
+## Controles *(editables en el menú **Controles** y desde Pausa)*
 
 - **Jugador 1 / Cliente Online**:
   - `WASD`: mover
   - `Click Izquierdo`: ataque básico
-  - `Click Derecho` o `Espacio`: habilidad especial
-  - `E`: abrir cofre / abrir tienda (cerca del Mercader) / beber poción
-  - `Q`: beber poción directamente
+  - `Click Derecho` o `Espacio`: habilidad especial *(configurable)*
+  - `F`: usar **Reliquia Activa** *(configurable en Controles)*
+  - `E`: recoger/equipar reliquia · abrir cofre · hablar/tienda · leer placa *(configurable)*
+  - `Q`: beber poción directamente *(configurable)*
   - `M`: silenciar/activar audio · `ESC`: pausa / desconectar
-- **Jugador 2 (solo local)**: `Flechas` mover · `J` atacar · `K` especial · `Shift Der` / `L` interactuar / poción
+- **Jugador 2 (solo local)**: `Flechas` mover · `J` atacar · `K` especial · `O` reliquia activa *(configurable)* · `Shift Der` / `L` interactuar / poción
 - **Mandos**: `Stick Izq` mover · `Stick Der` / `A` atacar · `B` especial · `X` / `Y` interactuar / poción
 
 ---
@@ -55,3 +83,13 @@ source .venv/bin/activate
 uv pip install -r requirements.txt
 python main.py
 ```
+
+### Modo Prueba para testear stages y jefes
+```bash
+# Saltar al Stage N (1..7) frente a la puerta del jefe sin morir:
+python main.py --stage 4 --boss-door --test
+
+# Opcional: elegir clase (fuego, oscuridad, naturaleza, rayo, caballero)
+python main.py --stage 7 --boss-door --test --class caballero
+```
+En `--test`: no mueres (salva en 1 HP), **`H`** restaura vida al 100%, **`1`–`7`** cambia de stage, **`B`** teletransporta al Salón de Mini-Boss (Stages 1–5), **`R`** invoca la siguiente reliquia a tus pies y **`U`** desbloquea rápido los Orbes de Memoria en Stage 7.

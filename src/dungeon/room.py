@@ -2,8 +2,9 @@ from collections import deque
 import math
 import os
 import arcade
-from PIL import Image
+from PIL import Image, ImageDraw
 from src.dungeon.decor import WallSconce
+from src.dungeon.plaque import BossLorePlaque
 from src.entities.treasure import TreasureChest, ShopkeeperNPC
 from src.paths import resource_path
 from src.config import (
@@ -13,6 +14,7 @@ from src.config import (
     COLOR_WALL,
     COLOR_FLOOR,
     COLOR_DOOR_LOCKED,
+    get_stage_boss_info,
 )
 
 # Caché de texturas para el mapa
@@ -21,6 +23,7 @@ _FLOOR_TEX = None
 _WALL_TEX = None
 _DOOR_CLOSED_TEX = None
 _DOOR_OPEN_TEX = None
+_BOSS_DOOR_TEX_CACHE: dict[tuple[int, bool], arcade.Texture] = {}
 
 
 def _load_transparent_texture(path):
@@ -63,10 +66,83 @@ def _load_tile_textures():
     _DOOR_OPEN_TEX = _load_transparent_texture(resource_path("assets/tiles/door_open.png"))
 
 
+def _get_boss_door_texture(stage: int, is_open: bool) -> arcade.Texture:
+    """Genera una puerta temática única (color + emblema astronómico) para la sala del jefe."""
+    info = get_stage_boss_info(stage)
+    key = (info["stage"], is_open)
+    if key in _BOSS_DOOR_TEX_CACHE:
+        return _BOSS_DOOR_TEX_CACHE[key]
+
+    dr, dg, db = info["door_color"]
+    ar, ag, ab = info["door_accent"]
+    theme = info["door_theme"]
+
+    img = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    # Marco exterior de piedra cósmica
+    d.rounded_rectangle((2, 2, 45, 46), radius=8, fill=(24, 20, 34, 255), outline=(ar, ag, ab, 255), width=3)
+
+    if is_open:
+        # Portal abierto brillante con el color temático del jefe
+        d.rounded_rectangle((7, 7, 40, 44), radius=6, fill=(dr // 2, dg // 2, db // 2, 235), outline=(ar, ag, ab, 210), width=2)
+        d.ellipse((12, 12, 36, 38), fill=(ar, ag, ab, 110), outline=(255, 255, 255, 200), width=2)
+        d.ellipse((18, 18, 30, 32), fill=(255, 255, 255, 195))
+    else:
+        # Hoja cerrada sellada con color único por jefe
+        d.rounded_rectangle((7, 7, 40, 44), radius=6, fill=(dr, dg, db, 255), outline=(ar, ag, ab, 220), width=2)
+        # Línea divisoria de doble hoja
+        d.line([(24, 9), (24, 42)], fill=(18, 14, 26, 200), width=2)
+
+    # Emblema astronómico en el centro (también visible como sello superior si está abierta)
+    cx, cy = 24, 24 if not is_open else 14
+    r = 9 if not is_open else 5
+    if theme == "eclipse":
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(ar, ag, ab, 255))
+        d.ellipse((cx - r + 3, cy - r + 1, cx + r + 1, cy + r - 1), fill=(18, 14, 30, 255))
+    elif theme == "supernova":
+        pts = []
+        for i in range(12):
+            ang = i * (math.tau / 12)
+            rad = r + 2 if i % 2 == 0 else max(3, r // 2)
+            pts.append((cx + math.cos(ang) * rad, cy + math.sin(ang) * rad))
+        d.polygon(pts, fill=(ar, ag, ab, 255), outline=(255, 240, 190, 255))
+    elif theme == "pulsar":
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(ar, ag, ab, 255), width=2)
+        d.line([(cx - r - 3, cy - r + 2), (cx + r + 3, cy + r - 2)], fill=(220, 255, 255, 255), width=2)
+        d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(255, 255, 255, 255))
+    elif theme == "quasar":
+        d.line([(cx, cy - r - 3), (cx, cy + r + 3)], fill=(255, 250, 200, 255), width=3)
+        d.ellipse((cx - r + 2, cy - r + 2, cx + r - 2, cy + r - 2), fill=(ar, ag, ab, 255), outline=(255, 255, 255, 255))
+    elif theme == "blackhole":
+        d.ellipse((cx - r - 2, cy - r // 2, cx + r + 2, cy + r // 2), outline=(ar, ag, ab, 245), width=2)
+        d.ellipse((cx - r + 2, cy - r + 2, cx + r - 2, cy + r - 2), fill=(8, 4, 14, 255), outline=(ar, ag, ab, 255), width=2)
+    elif theme == "nebula":
+        d.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)], fill=(ar, ag, ab, 220), outline=(255, 235, 255, 255))
+        d.line([(cx, cy - r), (cx, cy + r)], fill=(30, 12, 42, 230), width=2)
+    else:  # singularity (Tabula)
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, 255), outline=(ar, ag, ab, 255), width=2)
+        d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(ar, ag, ab, 255))
+
+    tex = arcade.Texture(name=f"boss_door_{info['stage']}_{'open' if is_open else 'closed'}", image=img)
+    _BOSS_DOOR_TEX_CACHE[key] = tex
+    return tex
+
+
 class DoorTrigger(arcade.Sprite):
     """Puerta interactiva que bloquea o permite el paso según el estado de la sala."""
-    def __init__(self, x: float, y: float, direction: str, is_cleared: bool):
-        tex = _DOOR_OPEN_TEX if is_cleared else _DOOR_CLOSED_TEX
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        direction: str,
+        is_cleared: bool,
+        is_boss_door: bool = False,
+        stage: int = 1,
+    ):
+        self.is_boss_door = is_boss_door
+        self.stage = stage
+        tex = _get_boss_door_texture(stage, is_cleared) if is_boss_door else (_DOOR_OPEN_TEX if is_cleared else _DOOR_CLOSED_TEX)
         if tex:
             super().__init__(tex)
         else:
@@ -80,7 +156,7 @@ class DoorTrigger(arcade.Sprite):
         self.direction = direction
 
     def update_state(self, is_cleared: bool):
-        tex = _DOOR_OPEN_TEX if is_cleared else _DOOR_CLOSED_TEX
+        tex = _get_boss_door_texture(self.stage, is_cleared) if self.is_boss_door else (_DOOR_OPEN_TEX if is_cleared else _DOOR_CLOSED_TEX)
         if tex:
             self.texture = tex
         else:
@@ -101,16 +177,32 @@ class Room:
         is_boss_room: bool = False,
         chest_config: dict | None = None,
         shop_pos: tuple[float, float] | None = None,
+        boss_door_dir: str | None = None,
+        stage: int = 1,
+        is_labyrinth_room: bool = False,
+        grid_cols: int = SCREEN_WIDTH // TILE_SIZE,
+        grid_rows: int = SCREEN_HEIGHT // TILE_SIZE,
+        room_type: str = "normal",
+        encounter_theme: str = "mixed",
+        enemy_types: list[str] | None = None,
+        miniboss_id: str | None = None,
     ):
         _load_tile_textures()
 
         self.coords = coords
         self.doors = doors
         self.enemy_spawns = enemy_spawns
+        self.encounter_theme = encounter_theme
+        self.enemy_types = list(enemy_types) if enemy_types is not None else []
+        self.miniboss_id = miniboss_id
         self.pillars = pillars or []
         self.custom_door_cells = custom_door_cells or {}
         self.trap_configs = trap_configs or []
         self.is_boss_room = is_boss_room
+        self.boss_door_dir = boss_door_dir
+        self.stage = stage
+        self.is_labyrinth_room = is_labyrinth_room
+        self.room_type = "boss" if is_boss_room else ("labyrinth" if is_labyrinth_room else room_type)
         self.cleared = (len(enemy_spawns) == 0) and (not is_boss_room)
         self.visited = False
 
@@ -122,8 +214,10 @@ class Room:
         self.decor_list = arcade.SpriteList(use_spatial_hash=False)
         self.interactive_list = arcade.SpriteList(use_spatial_hash=False)
         self.blocked_cells: set[tuple[int, int]] = set()
-        self.grid_cols = SCREEN_WIDTH // TILE_SIZE
-        self.grid_rows = SCREEN_HEIGHT // TILE_SIZE
+        self.grid_cols = max(SCREEN_WIDTH // TILE_SIZE, int(grid_cols))
+        self.grid_rows = max(SCREEN_HEIGHT // TILE_SIZE, int(grid_rows))
+        self.pixel_width = max(SCREEN_WIDTH, self.grid_cols * TILE_SIZE)
+        self.pixel_height = max(SCREEN_HEIGHT, self.grid_rows * TILE_SIZE)
 
         self.chest: TreasureChest | None = None
         if chest_config:
@@ -141,6 +235,12 @@ class Room:
             self.shopkeeper = ShopkeeperNPC(shop_pos[0], shop_pos[1])
             self.interactive_list.append(self.shopkeeper)
 
+        self.lore_plaque: BossLorePlaque | None = None
+        self.mnemosiel = None
+        self.oblivion_rift = None
+        self.soul_fragment = None
+        self.relic_pickups = arcade.SpriteList(use_spatial_hash=False)
+
         self._build_layout()
 
     def _create_tile(self, texture, fallback_color, x: float, y: float):
@@ -155,10 +255,10 @@ class Room:
         return sprite
 
     def _get_door_positions(self):
-        cols = SCREEN_WIDTH // TILE_SIZE  # 20
-        rows = SCREEN_HEIGHT // TILE_SIZE # 11
-        mid_col = cols // 2               # 10
-        mid_row = rows // 2               # 5
+        cols = self.grid_cols
+        rows = self.grid_rows
+        mid_col = cols // 2
+        mid_row = rows // 2
 
         default_doors = {
             "N": (mid_col, rows - 1),
@@ -172,8 +272,8 @@ class Room:
         }
 
     def _build_layout(self):
-        cols = SCREEN_WIDTH // TILE_SIZE
-        rows = SCREEN_HEIGHT // TILE_SIZE
+        cols = self.grid_cols
+        rows = self.grid_rows
         door_positions = self._get_door_positions()
         door_cells = set(door_positions.values())
 
@@ -184,6 +284,12 @@ class Room:
 
                 # 1) Piso
                 floor_tile = self._create_tile(_FLOOR_TEX, COLOR_FLOOR, x, y)
+                if self.is_labyrinth_room:
+                    floor_tile.color = (145, 165, 225, 255)
+                elif self.room_type == "treasure":
+                    floor_tile.color = (255, 238, 195, 255)
+                elif self.room_type == "miniboss":
+                    floor_tile.color = (225, 190, 235, 255)
                 self.floor_list.append(floor_tile)
 
                 # 2) Puertas
@@ -194,7 +300,15 @@ class Room:
                         break
 
                 if door_dir:
-                    door_sprite = DoorTrigger(x, y, door_dir, self.cleared)
+                    is_boss_door = (door_dir == self.boss_door_dir)
+                    door_sprite = DoorTrigger(
+                        x,
+                        y,
+                        door_dir,
+                        self.cleared,
+                        is_boss_door=is_boss_door,
+                        stage=self.stage,
+                    )
                     self.door_triggers.append(door_sprite)
 
                     if not self.cleared:
@@ -242,6 +356,24 @@ class Room:
                         sconce = WallSconce(x + TILE_SIZE * 0.15, y)
                     self.decor_list.append(sconce)
 
+        # 5) Placa de lore junto a la puerta temática del jefe
+        if self.boss_door_dir and self.boss_door_dir in door_positions:
+            dc, dr = door_positions[self.boss_door_dir]
+            if self.boss_door_dir == "N":
+                px = (dc - 1.35) * TILE_SIZE + TILE_SIZE / 2
+                py = (dr - 0.92) * TILE_SIZE + TILE_SIZE / 2
+            elif self.boss_door_dir == "S":
+                px = (dc - 1.35) * TILE_SIZE + TILE_SIZE / 2
+                py = (dr + 0.92) * TILE_SIZE + TILE_SIZE / 2
+            elif self.boss_door_dir == "E":
+                px = (dc - 0.92) * TILE_SIZE + TILE_SIZE / 2
+                py = (dr - 1.35) * TILE_SIZE + TILE_SIZE / 2
+            else:
+                px = (dc + 0.92) * TILE_SIZE + TILE_SIZE / 2
+                py = (dr - 1.35) * TILE_SIZE + TILE_SIZE / 2
+            self.lore_plaque = BossLorePlaque(px, py, stage=self.stage)
+            self.interactive_list.append(self.lore_plaque)
+
     def unlock_doors(self):
         if self.cleared:
             return
@@ -260,6 +392,8 @@ class Room:
 
         if self.chest:
             self.chest.unlock()
+        if self.soul_fragment:
+            self.soul_fragment.unlock()
 
     def _to_cell(self, x: float, y: float) -> tuple[int, int]:
         col = max(0, min(self.grid_cols - 1, int(x // TILE_SIZE)))

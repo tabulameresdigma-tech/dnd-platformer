@@ -1,6 +1,7 @@
 import arcade
 from src.audio import audio
 from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, CONTROLLER_DEADZONE
+from src.controls import controls
 
 
 class PauseView(arcade.View):
@@ -25,6 +26,7 @@ class PauseView(arcade.View):
         self.options = [
             "Reanudar partida",
             "Audio",
+            "Configurar Controles",
             "Reiniciar mazmorra",
             "Volver a Selección de Personajes",
         ]
@@ -33,7 +35,7 @@ class PauseView(arcade.View):
         btn_h = 40
         gap = 10
         start_x = 80
-        top_y = SCREEN_HEIGHT - 165
+        top_y = SCREEN_HEIGHT - 155
 
         self.btn_rects = []
         self.btn_texts = []
@@ -68,16 +70,27 @@ class PauseView(arcade.View):
             bold=True,
         )
 
+        self.control_texts = []
+        self._panel_pos = (panel_x, panel_y, panel_w, panel_h)
+        self.refresh_control_labels()
+
+    def refresh_control_labels(self):
+        panel_x, panel_y, _panel_w, panel_h = self._panel_pos
+        rk1 = controls.get_label("relic_p1")
+        sk1 = controls.get_label("special_p1")
+        ik1 = controls.get_label("interact_p1")
+        pk1 = controls.get_label("potion_p1")
+        rk2 = controls.get_label("relic_p2")
         control_lines = [
             ("Jugador 1 (Teclado + Ratón):", arcade.color.ORANGE_RED),
             ("  WASD: Mover  |  Click Izq: Atacar", arcade.color.LIGHT_GRAY),
-            ("  Click Der / Espacio: Especial  |  E / Q: Poción / Interactuar", arcade.color.LIGHT_GRAY),
+            (f"  Click Der / {sk1}: Especial  |  [{rk1}]: Reliquia Activa", arcade.color.GOLD),
+            (f"  {ik1}: Interactuar/Recoger  |  {pk1}: Poción", arcade.color.LIGHT_GRAY),
             ("Jugador 2 (Teclado):", arcade.color.SPRING_GREEN),
-            ("  Flechas: Mover  |  J: Atacar  |  K: Especial", arcade.color.LIGHT_GRAY),
-            ("  Shift Der / L: Poción / Interactuar", arcade.color.LIGHT_GRAY),
+            (f"  Flechas: Mover  |  J: Atacar  |  K: Especial  |  [{rk2}]: Reliquia", arcade.color.LIGHT_GRAY),
+            ("  Shift Der / L: Interactuar / Poción", arcade.color.LIGHT_GRAY),
             ("Mandos (P3 / P4):", arcade.color.CYAN),
-            ("  Stick Izq: Mover  |  Stick Der / A: Atacar", arcade.color.LIGHT_GRAY),
-            ("  B: Especial  |  X / Y: Interactuar / Poción", arcade.color.LIGHT_GRAY),
+            ("  Stick Izq: Mover  |  Stick Der/A: Atacar  |  B: Esp  |  X/Y: Int/Poc", arcade.color.LIGHT_GRAY),
             ("Generales: [ESC] Pausa   |   [M] Silenciar Audio", arcade.color.GOLD),
         ]
         self.control_texts = []
@@ -85,10 +98,10 @@ class PauseView(arcade.View):
             self.control_texts.append(
                 arcade.Text(
                     line,
-                    panel_x + 18,
-                    panel_y + panel_h - 60 - i * 20,
+                    panel_x + 16,
+                    panel_y + panel_h - 56 - i * 20,
                     col,
-                    10,
+                    9.5,
                     bold=(col != arcade.color.LIGHT_GRAY),
                 )
             )
@@ -111,11 +124,14 @@ class PauseView(arcade.View):
         elif idx == 1:
             audio.toggle_mute()
         elif idx == 2:
+            from src.views.controls_view import ControlsView
+            self.window.show_view(ControlsView(self))
+        elif idx == 3:
             from main import GameView
             gv = GameView(self.game_view.team_config, self.game_view.controllers, server=self.game_view.server)
             gv.setup()
             self.window.show_view(gv)
-        elif idx == 3:
+        elif idx == 4:
             audio.stop_music()
             if self.game_view.server:
                 self.game_view.server.broadcast({"type": "return_lobby"})

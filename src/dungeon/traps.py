@@ -7,21 +7,23 @@ _TRAP_TEX_CACHE: dict[str, arcade.Texture] = {}
 
 def _get_crusher_texture(width: int) -> arcade.Texture:
     w = max(48, int(width))
-    key = f"crusher_{w}"
+    key = f"crusher_dual_{w}"
     if key in _TRAP_TEX_CACHE:
         return _TRAP_TEX_CACHE[key]
 
-    h = 30
+    h = 38
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    # Viga de piedra y hierro oscuro
-    d.rounded_rectangle((2, 2, w - 2, 20), radius=4, fill=(68, 66, 86, 255), outline=(145, 148, 175, 255), width=2)
-    # Remaches metálicos
-    for rx in range(12, w - 10, 22):
-        d.ellipse((rx - 3, 8, rx + 3, 14), fill=(185, 190, 210, 255))
-    # Púas metálicas afiladas en la parte inferior
+    # Púas metálicas afiladas en el borde SUPERIOR (arriba)
     for sx in range(8, w - 8, 14):
-        d.polygon([(sx - 5, 20), (sx + 5, 20), (sx, h - 1)], fill=(195, 205, 220, 255), outline=(40, 42, 56, 255))
+        d.polygon([(sx - 5, 10), (sx + 5, 10), (sx, 0)], fill=(205, 214, 228, 255), outline=(40, 42, 56, 255))
+    # Viga central de piedra y hierro oscuro con remaches
+    d.rounded_rectangle((2, 10, w - 2, 28), radius=4, fill=(68, 66, 86, 255), outline=(155, 158, 185, 255), width=2)
+    for rx in range(12, w - 10, 22):
+        d.ellipse((rx - 3, 16, rx + 3, 22), fill=(195, 200, 220, 255))
+    # Púas metálicas afiladas en el borde INFERIOR (abajo)
+    for sx in range(8, w - 8, 14):
+        d.polygon([(sx - 5, 28), (sx + 5, 28), (sx, h - 1)], fill=(205, 214, 228, 255), outline=(40, 42, 56, 255))
 
     tex = arcade.Texture(name=key, image=img)
     _TRAP_TEX_CACHE[key] = tex
@@ -99,8 +101,8 @@ def _get_fireball_texture(size: int = 34) -> arcade.Texture:
 
 
 class CrushingWall(arcade.Sprite):
-    """Pared móvil con púas que baja y mata instantáneamente al contacto."""
-    def __init__(self, x: float, start_y: float, width: float, min_y: float, speed: float = 0.85):
+    """Pared móvil veloz con púas en ambos lados (arriba y abajo) que mata instantáneamente al contacto."""
+    def __init__(self, x: float, start_y: float, width: float, min_y: float, speed: float = 2.2):
         super().__init__(_get_crusher_texture(int(width)))
         self.center_x = x
         self.start_y = start_y
@@ -113,9 +115,10 @@ class CrushingWall(arcade.Sprite):
         if self.going_down:
             self.center_y -= self.speed
             if self.center_y <= self.min_y:
+                self.center_y = self.min_y
                 self.going_down = False
         else:
-            self.center_y += self.speed * 2.5
+            self.center_y += self.speed * 1.45
             if self.center_y >= self.start_y:
                 self.center_y = self.start_y
                 self.going_down = True
@@ -177,7 +180,7 @@ class ArrowTrap(arcade.Sprite):
 
 
 class BouncingFireball(arcade.Sprite):
-    """Bola de fuego solar giratoria que rebota contra las paredes dejando chispas."""
+    """Bola de fuego solar giratoria que rebota contra las paredes dejando chispas (anti-atasco)."""
     def __init__(self, x: float, y: float, vx: float = 3.2, vy: float = 2.8, size: int = 26, damage: int = 20):
         super().__init__(_get_fireball_texture(max(30, size + 10)))
         self.center_x = x
@@ -186,8 +189,33 @@ class BouncingFireball(arcade.Sprite):
         self.change_y = vy
         self.damage = damage
         self._trail_timer = 0.0
+        # Hitbox compacto centrado en el núcleo para no atascarse en esquinas de pilares
+        r = max(10.0, size * 0.42)
+        self.hit_box = arcade.hitbox.HitBox([(-r, -r), (r, -r), (r, r), (-r, r)])
+
+    def _rescue_if_embedded(self, wall_list: arcade.SpriteList):
+        """Si por cualquier razón naciera superpuesta con un muro/pilar, la empuja a la celda libre más cercana."""
+        hits = arcade.check_for_collision_with_list(self, wall_list)
+        if not hits:
+            return
+        w = hits[0]
+        dx = self.center_x - w.center_x
+        dy = self.center_y - w.center_y
+        if abs(dx) >= abs(dy):
+            step = 1.0 if dx >= 0 else -1.0
+            for _ in range(12):
+                self.center_x += step * 8.0
+                if not arcade.check_for_collision_with_list(self, wall_list):
+                    return
+        else:
+            step = 1.0 if dy >= 0 else -1.0
+            for _ in range(12):
+                self.center_y += step * 8.0
+                if not arcade.check_for_collision_with_list(self, wall_list):
+                    return
 
     def update_trap(self, delta_time: float, wall_list: arcade.SpriteList, vfx=None):
+        self._rescue_if_embedded(wall_list)
         self.angle += 320.0 * delta_time
         self._trail_timer += delta_time
         if vfx and self._trail_timer >= 0.055:
@@ -209,3 +237,113 @@ class BouncingFireball(arcade.Sprite):
 
         if bounced and vfx:
             vfx.burst(self.center_x, self.center_y, arcade.color.GOLD, count=6, speed=110, size=9, lifetime=0.25)
+
+
+def _get_firebar_pivot_texture() -> arcade.Texture:
+    key = "firebar_pivot"
+    if key in _TRAP_TEX_CACHE:
+        return _TRAP_TEX_CACHE[key]
+    img = Image.new("RGBA", (36, 36), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((2, 2, 34, 34), radius=6, fill=(58, 42, 54, 255), outline=(235, 165, 68, 255), width=2)
+    d.ellipse((9, 9, 27, 27), fill=(195, 58, 24, 255), outline=(255, 224, 96, 255), width=2)
+    d.ellipse((14, 14, 22, 22), fill=(255, 245, 185, 255))
+    tex = arcade.Texture(name=key, image=img)
+    _TRAP_TEX_CACHE[key] = tex
+    return tex
+
+
+class RotatingFireBar:
+    """Tira de fuego giratoria estilo castillos de Mario Bros: ancla central + cadena de esferas de fuego girando."""
+
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        orb_count: int = 6,
+        spacing: float = 24.0,
+        angular_speed: float = 1.55,
+        start_angle: float = 0.0,
+        arms: int = 1,
+        damage: int = 20,
+    ):
+        self.center_x = x
+        self.center_y = y
+        self.orb_count = max(3, int(orb_count))
+        self.spacing = float(spacing)
+        self.angular_speed = float(angular_speed)
+        self.angle = float(start_angle)
+        self.arms = max(1, min(2, int(arms)))
+        self.damage = int(damage)
+        self._orb_spin = 0.0
+
+    def get_orb_positions(self) -> list[tuple[float, float]]:
+        pts: list[tuple[float, float]] = []
+        for arm in range(self.arms):
+            a = self.angle + arm * math.pi
+            ca, sa = math.cos(a), math.sin(a)
+            for i in range(1, self.orb_count + 1):
+                pts.append((self.center_x + ca * (i * self.spacing), self.center_y + sa * (i * self.spacing)))
+        return pts
+
+    def update_trap(self, delta_time: float):
+        self.angle = (self.angle + self.angular_speed * delta_time) % math.tau
+        self._orb_spin = (self._orb_spin + 340.0 * delta_time) % 360.0
+
+    def hits_player(self, player) -> bool:
+        if not player.is_alive:
+            return False
+        for ox, oy in self.get_orb_positions():
+            if math.hypot(player.center_x - ox, player.center_y - oy) <= 23.0:
+                return True
+        return False
+
+    def draw(self):
+        draw_rotating_firebar(
+            self.center_x,
+            self.center_y,
+            self.angle,
+            self.orb_count,
+            self.spacing,
+            self.arms,
+            self._orb_spin,
+        )
+
+    def to_net_dict(self) -> dict:
+        return {
+            "x": round(self.center_x, 1),
+            "y": round(self.center_y, 1),
+            "a": round(self.angle, 3),
+            "n": self.orb_count,
+            "sp": self.spacing,
+            "ar": self.arms,
+            "os": round(self._orb_spin, 1),
+        }
+
+
+def draw_rotating_firebar(
+    cx: float,
+    cy: float,
+    angle: float,
+    orb_count: int = 8,
+    spacing: float = 26.0,
+    arms: int = 1,
+    orb_spin: float = 0.0,
+):
+    """Render compartido (local y Online) de una Tira de Fuego Giratoria grande y rápida estilo Mario Bros."""
+    orb_tex = _get_fireball_texture(30)
+    piv_tex = _get_firebar_pivot_texture()
+
+    for arm in range(arms):
+        a = angle + arm * math.pi
+        ca, sa = math.cos(a), math.sin(a)
+        end_x = cx + ca * (orb_count * spacing)
+        end_y = cy + sa * (orb_count * spacing)
+        # Cadena ardiente intensa que une visualmente las esferas de fuego
+        arcade.draw_line(cx, cy, end_x, end_y, (255, 130, 35, 175), 5.0)
+        for i in range(1, orb_count + 1):
+            ox = cx + ca * (i * spacing)
+            oy = cy + sa * (i * spacing)
+            arcade.draw_texture_rect(orb_tex, arcade.LBWH(ox - 15, oy - 15, 30, 30), angle=orb_spin + i * 25.0)
+
+    arcade.draw_texture_rect(piv_tex, arcade.LBWH(cx - 19, cy - 19, 38, 38))

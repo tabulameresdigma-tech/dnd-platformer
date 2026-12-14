@@ -4,7 +4,28 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [("assets", "assets")]
 binaries = []
-hiddenimports = []
+hiddenimports = [
+    "src.controls",
+    "src.views.controls_view",
+    "src.entities.relics",
+    "src.entities.enemies",
+    "src.entities.enemies.archetypes",
+    "src.entities.enemies.echoes",
+    "src.entities.minibosses",
+    "src.entities.minibosses.catalog",
+    "src.entities.bosses",
+    "src.entities.bosses.base",
+    "src.entities.bosses.umbrael",
+    "src.entities.bosses.cineris",
+    "src.entities.bosses.aion",
+    "src.entities.bosses.nomos",
+    "src.entities.bosses.nihil",
+    "src.entities.bosses.aporia",
+    "src.entities.bosses.tabula",
+    "src.dungeon.plaque",
+    "src.dungeon.mnemosiel",
+    "src.dungeon.labyrinth",
+]
 
 for pkg in ("arcade", "pyglet", "pymunk", "pytiled_parser", "PIL"):
     d, b, h = collect_all(pkg)

@@ -2,7 +2,7 @@ import math
 import random
 import arcade
 from PIL import Image, ImageDraw
-from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_scaling
+from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_scaling, get_stage_boss_info
 from src.graphics.animation import AnimatedSprite
 from src.audio import audio
 
@@ -342,7 +342,7 @@ class BossExitPortal(arcade.Sprite):
         self.anim_time = 0.0
 
         self.label = arcade.Text(
-            f"PUERTA AL NIVEL {next_stage}",
+            "PORTAL DE ASCENSIÓN — ¡VICTORIA FINAL!" if next_stage <= 0 else f"PUERTA AL NIVEL {next_stage}",
             self.center_x,
             self.bottom - 16,
             arcade.color.GOLD,
@@ -385,7 +385,7 @@ class BossExitPortal(arcade.Sprite):
         if total > 1:
             self.count_label.text = f"Todos al portal: {inside}/{total}"
         else:
-            self.count_label.text = "Entra al portal para descender"
+            self.count_label.text = "Entra al portal para completar la Tumba" if self.next_stage <= 0 else "Entra al portal para descender"
         self.count_label.draw()
 
 
@@ -456,6 +456,7 @@ class LevelBoss(AnimatedSprite):
             fallback_color=arcade.color.GOLD,
         )
         self.stage = stage
+        self.boss_info = get_stage_boss_info(stage)
         self.center_x = SCREEN_WIDTH / 2
         self.center_y = SCREEN_HEIGHT - 132
         scaled_hp = max(450, int(round(650 * hp_scale)))
@@ -471,10 +472,10 @@ class LevelBoss(AnimatedSprite):
         self.reaction_timer = 0.0
         self.status_label = arcade.Text("", 0, 0, arcade.color.WHITE, 12, anchor_x="center", bold=True)
         self.boss_title_label = arcade.Text(
-            f"JEFE DEL NIVEL {stage} — GUARDIÁN DE TABULA",
+            f"STAGE {stage} — {self.boss_info['boss_title'].upper()}",
             SCREEN_WIDTH / 2,
             34,
-            arcade.color.GOLD,
+            tuple(self.boss_info["door_accent"]),
             11,
             anchor_x="center",
             bold=True,
@@ -539,15 +540,16 @@ class LevelBoss(AnimatedSprite):
         return False
 
     def draw_hp_bar(self, is_shielded: bool = False):
-        bar_w = 380
+        bar_w = 420
         bar_h = 15
         left = SCREEN_WIDTH / 2 - bar_w / 2
         bottom = 14
         ratio = max(0, self.hp / max(1, self.max_hp))
+        accent = tuple(self.boss_info["door_accent"])
 
-        arcade.draw_lbwh_rectangle_filled(left - 6, bottom - 4, bar_w + 12, bar_h + 26, (16, 12, 22, 200))
+        arcade.draw_lbwh_rectangle_filled(left - 6, bottom - 4, bar_w + 12, bar_h + 26, (16, 12, 22, 210))
         arcade.draw_lbwh_rectangle_filled(left, bottom, bar_w, bar_h, arcade.color.DARK_RED)
-        bar_color = arcade.color.DEEP_SKY_BLUE if is_shielded else arcade.color.GOLD
+        bar_color = arcade.color.DEEP_SKY_BLUE if is_shielded else accent
         arcade.draw_lbwh_rectangle_filled(left, bottom, bar_w * ratio, bar_h, bar_color)
         arcade.draw_lbwh_rectangle_outline(left, bottom, bar_w, bar_h, arcade.color.CYAN if is_shielded else arcade.color.WHITE, 2)
         self.boss_title_label.draw()
@@ -679,13 +681,13 @@ class BossEncounter:
         self._was_shielded = True
         self.vulnerable_timer = 0.0
 
-    def try_damage_boss(self, element: str, base_damage: int) -> tuple[bool, int, bool]:
+    def try_damage_boss(self, element: str, base_damage: int, hit_sprite=None, vfx=None) -> tuple[bool, int, bool]:
         if self.is_shielded:
             return False, 0, True
         died = self.boss.apply_element_hit(element, base_damage)
         return died, self.boss.last_damage_taken, False
 
-    def update(self, delta_time: float, players: arcade.SpriteList, wall_list: arcade.SpriteList = None, vfx=None):
+    def update(self, delta_time: float, players: arcade.SpriteList, wall_list: arcade.SpriteList = None, vfx=None, spell_list=None):
         if self.is_defeated:
             return
 
@@ -850,3 +852,37 @@ class BossEncounter:
                 self.shield_label.color = arcade.color.GOLD
                 self.shield_label.draw()
             self.boss.draw_hp_bar(is_shielded=self.is_shielded)
+
+    def to_net_dict(self) -> dict:
+        """Serializa el estado del encuentro para clientes online."""
+        return {
+            "kind": "legacy",
+            "bid": self.boss.boss_info["boss_id"],
+            "title": f"STAGE {self.stage} — {self.boss.boss_info['boss_title'].upper()}",
+            "col": list(self.boss.boss_info["door_accent"]),
+            "x": round(self.boss.center_x, 1),
+            "y": round(self.boss.center_y, 1),
+            "hp": self.boss.hp,
+            "mhp": self.boss.max_hp,
+            "sh": self.is_shielded,
+            "vt": round(self.vulnerable_timer, 1),
+            "rwarn": round(self.ray_timer, 1) if 0 < self.ray_timer <= self.ray_warning_time else 0.0,
+            "rflash": round(self.ray_flash_timer, 2),
+            "bolts": [[(round(px, 1), round(py, 1)) for px, py in b] for b in self.ray_bolts] if self.ray_flash_timer > 0 else [],
+            "zones": [
+                {"x": round(z.center_x, 1), "y": round(z.center_y, 1), "d": z.durability, "md": z.max_durability}
+                for z in self.safe_zones
+            ],
+            "tents": [
+                {"x": round(t.center_x, 1), "y": round(t.center_y, 1), "hp": t.hp, "mhp": t.max_hp, "cc": t.can_cast}
+                for t in self.tentacle_list
+            ],
+            "tspells": [
+                {"x": round(ts.center_x, 1), "y": round(ts.center_y, 1), "a": round(ts.angle, 1)}
+                for ts in self.tentacle_spell_list
+            ],
+            "exps": [
+                {"x": round(ex.x, 1), "y": round(ex.y, 1), "r": ex.radius, "wt": round(ex.warning_timer, 2), "ex": ex.exploded}
+                for ex in self.explosions
+            ],
+        }

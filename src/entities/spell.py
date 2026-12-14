@@ -143,6 +143,8 @@ class LightningBeam:
         self.dir_y = dy / dist
 
         # Raycast contra los bordes de la sala y muros sólidos (atraviesa enemigos y tentáculos)
+        max_w = getattr(room, "pixel_width", SCREEN_WIDTH) if room is not None else SCREEN_WIDTH
+        max_h = getattr(room, "pixel_height", SCREEN_HEIGHT) if room is not None else SCREEN_HEIGHT
         end_x, end_y = start_x, start_y
         step = 12.0
         traveled = 0.0
@@ -150,7 +152,7 @@ class LightningBeam:
             traveled += step
             nx = start_x + self.dir_x * traveled
             ny = start_y + self.dir_y * traveled
-            if nx < 24 or nx > SCREEN_WIDTH - 24 or ny < 24 or ny > SCREEN_HEIGHT - 24:
+            if nx < 24 or nx > max_w - 24 or ny < 24 or ny > max_h - 24:
                 end_x, end_y = nx, ny
                 break
             if room is not None and room._to_cell(nx, ny) in room.blocked_cells:

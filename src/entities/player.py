@@ -59,6 +59,23 @@ class AngelPlayer(AnimatedSprite):
             "cooldown": 0,
         }
 
+        # Sistema de Reliquias (1 Activa en tecla configurable F + Pasivas acumulables)
+        self.active_relic_id: str | None = None
+        self.active_relic_timer = 0.0
+        self.active_relic_cooldown = 4.0
+        self.passive_relics: list[str] = []
+
+        # Estados de habilidades de Reliquias
+        self.stampede_timer = 0.0
+        self.stampede_vx = 0.0
+        self.stampede_vy = 0.0
+        self.stampede_hit_ids: set[int] = set()
+        self.parry_timer = 0.0
+        self.orbit_angle = 0.0
+        self.orbit_hit_cooldowns: dict[int, float] = {}
+        self.pending_ash_ring_blast = False
+        self.solipsia_shot_counter = 0
+
         self.label = arcade.Text(f"P{player_id}", 0, 0, arcade.color.WHITE, 10, anchor_x="center")
 
     @property
@@ -72,6 +89,53 @@ class AngelPlayer(AnimatedSprite):
     def activate_runic_shield(self, duration: float = 3.2):
         """Levanta el escudo rúnico del Caballero de la Muerte (invulnerable a ataques normales/jefe)."""
         self.shield_active_timer = max(self.shield_active_timer, duration)
+
+    def has_passive(self, relic_id: str) -> bool:
+        return relic_id in self.passive_relics
+
+    def equip_relic(self, relic_id: str) -> tuple[str | None, str]:
+        """Equipa una reliquia activa (devuelve la anterior si se reemplaza) o una pasiva acumulable."""
+        from src.entities.relics import RELIC_CATALOG
+
+        cfg = RELIC_CATALOG.get(relic_id)
+        if not cfg:
+            return None, "Reliquia desconocida"
+
+        if cfg["kind"] == "active":
+            old = self.active_relic_id
+            if old == relic_id:
+                return None, f"Ya llevas equipada {cfg['name']}"
+            self.active_relic_id = relic_id
+            self.active_relic_cooldown = float(cfg["cooldown"])
+            self.active_relic_timer = 0.0
+            return old, f"P{self.player_id} equipó {cfg['name']}!"
+
+        # Reliquia Pasiva
+        if relic_id in self.passive_relics:
+            return None, f"Ya posees {cfg['name']}"
+        self.passive_relics.append(relic_id)
+        if relic_id == "botas_mercurio":
+            self.move_speed = round(self.move_speed + 1.1, 2)
+        return None, f"P{self.player_id} obtuvo {cfg['name']} (Pasiva)!"
+
+    def can_use_active_relic(self) -> bool:
+        return self.is_alive and self.active_relic_id is not None and self.active_relic_timer <= 0.0
+
+    def reset_active_relic_cooldown(self):
+        cd = self.active_relic_cooldown
+        if self.has_passive("botas_mercurio"):
+            cd = max(1.2, round(cd * 0.82, 2))
+        self.active_relic_timer = cd
+
+    def get_orbit_orb_positions(self) -> list[tuple[float, float]]:
+        """Devuelve las 2 posiciones de los orbes solares cuando lleva Corona de Órbita."""
+        if not self.is_alive or not self.has_passive("corona_orbita"):
+            return []
+        r = 56.0
+        return [
+            (self.center_x + math.cos(self.orbit_angle) * r, self.center_y + math.sin(self.orbit_angle) * r),
+            (self.center_x + math.cos(self.orbit_angle + math.pi) * r, self.center_y + math.sin(self.orbit_angle + math.pi) * r),
+        ]
 
     def reset_stage_potion_limit(self):
         self.potions_bought_this_stage = 0
@@ -166,6 +230,11 @@ class AngelPlayer(AnimatedSprite):
             self.change_y = 0
             return
 
+        if self.stampede_timer > 0:
+            self.change_x = self.stampede_vx
+            self.change_y = self.stampede_vy
+            return
+
         if dx != 0 or dy != 0:
             length = math.hypot(dx, dy)
             nx, ny = dx / length, dy / length
@@ -193,20 +262,22 @@ class AngelPlayer(AnimatedSprite):
         if not self.is_alive:
             return 0
 
-        # Escudo Rúnico activo de Jock: invulnerable a ataques enemigos, proyectiles, trampas de dardo/fuego y jefe
-        if self.is_shield_blocking and source != "crusher":
+        # Escudo Rúnico, Embestida de Estampida o Parry del Espejo: bloquean ataques normales, NUNCA instakills
+        if (self.is_shield_blocking or self.stampede_timer > 0 or self.parry_timer > 0) and source not in ("crusher", "instakill"):
             self.was_last_hit_blocked = True
             return 0
 
-        if self.invuln_timer > 0 and source != "crusher":
+        if self.invuln_timer > 0 and source not in ("crusher", "instakill"):
             return 0
 
-        # Pasiva del Caballero de la Muerte: reduce daño recibido en un 40%
-        if self.element == "caballero":
+        # Pasiva del Caballero de la Muerte: reduce daño recibido en un 40% (no aplica a instakill)
+        if self.element == "caballero" and source not in ("crusher", "instakill"):
             amount = max(1, int(amount * 0.6))
         self.hp = max(0, self.hp - amount)
         self.invuln_timer = 0.8
         self.trigger_hit_flash()
+        if amount > 0 and self.has_passive("anillo_ceniza") and source not in ("crusher", "instakill"):
+            self.pending_ash_ring_blast = True
         if not self.is_alive:
             self.alpha = 80
         return amount
@@ -223,16 +294,44 @@ class AngelPlayer(AnimatedSprite):
             self.cooldown_timer -= delta_time
         if self.special_timer > 0:
             self.special_timer -= delta_time
+        if self.active_relic_timer > 0:
+            self.active_relic_timer = max(0.0, self.active_relic_timer - delta_time)
         if self.invuln_timer > 0:
             self.invuln_timer -= delta_time
         if self.shield_active_timer > 0:
             self.shield_active_timer = max(0.0, self.shield_active_timer - delta_time)
             self.shield_pulse += delta_time
+        if self.stampede_timer > 0:
+            self.stampede_timer = max(0.0, self.stampede_timer - delta_time)
+        if self.parry_timer > 0:
+            self.parry_timer = max(0.0, self.parry_timer - delta_time)
+        if self.has_passive("corona_orbita"):
+            self.orbit_angle = (self.orbit_angle + delta_time * 3.8) % math.tau
+            for eid in list(self.orbit_hit_cooldowns.keys()):
+                self.orbit_hit_cooldowns[eid] -= delta_time
+                if self.orbit_hit_cooldowns[eid] <= 0:
+                    del self.orbit_hit_cooldowns[eid]
         if self.block_feedback_cooldown > 0:
             self.block_feedback_cooldown = max(0.0, self.block_feedback_cooldown - delta_time)
         self.update_animation(delta_time)
 
     def draw_hp_bar(self):
+        # Aura de Dash de Estampida (Sombrero de la Estampida)
+        if self.stampede_timer > 0:
+            arcade.draw_circle_filled(self.center_x, self.center_y, 34, (255, 165, 45, 70))
+            arcade.draw_circle_outline(self.center_x, self.center_y, 36, (255, 225, 110, 240), 3.0)
+
+        # Halo de Parry Prismático (Espejo de Aporía)
+        if self.parry_timer > 0:
+            arcade.draw_circle_filled(self.center_x, self.center_y, 36, (235, 130, 255, 65))
+            arcade.draw_circle_outline(self.center_x, self.center_y, 36, (255, 240, 255, 245), 3.2)
+
+        # Orbes solares orbitantes (Corona de Órbita)
+        for ox, oy in self.get_orbit_orb_positions():
+            arcade.draw_circle_filled(ox, oy, 9.5, (255, 185, 45, 180))
+            arcade.draw_circle_filled(ox, oy, 5.5, (255, 250, 195, 255))
+            arcade.draw_circle_outline(ox, oy, 10.5, (255, 225, 95, 230), 1.8)
+
         # Barrera visual del Escudo Rúnico cuando Jock activa su especial
         if self.is_shield_blocking:
             pulse = 2.5 * math.sin(self.shield_pulse * 9.0)

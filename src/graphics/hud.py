@@ -1,7 +1,9 @@
 import os
 import arcade
 from src.audio import audio
-from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_intro
+from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_intro, get_stage_boss_info
+from src.controls import controls
+from src.entities.relics import RELIC_CATALOG, get_relic_texture
 from src.paths import resource_path
 
 _ICON_CACHE: dict[str, arcade.Texture | None] = {}
@@ -45,6 +47,8 @@ class GameHUD:
                 "hp_txt": arcade.Text("", x + 42, y + 17, arcade.color.WHITE, 8),
                 "pot_txt": arcade.Text("", x + self.card_w - 6, y + 16, arcade.color.WHITE, 8, anchor_x="right", bold=True),
                 "cd_txt": arcade.Text("", x + self.card_w - 6, y + 5, arcade.color.CYAN, 7, anchor_x="right", bold=True),
+                "relic_txt": arcade.Text("", x + 24, y - 15, arcade.color.GOLD, 7, bold=True),
+                "relic_cd": arcade.Text("", x + self.card_w - 6, y - 15, arcade.color.CYAN, 7, anchor_x="right", bold=True),
             })
 
         # Estado de sala y atajos (esquina inferior derecha, libre de puertas y barra de jefe)
@@ -58,9 +62,9 @@ class GameHUD:
             bold=True,
         )
 
-        # Minimapa en esquina superior derecha
-        self.map_w = 136
-        self.map_h = 108
+        # Minimapa en esquina superior derecha (ampliado y auto-escalable para calabozos de 12–18 salas)
+        self.map_w = 160
+        self.map_h = 122
         self.map_x = SCREEN_WIDTH - self.map_w - 10
         self.map_y = SCREEN_HEIGHT - self.map_h - 6
         self.map_title = arcade.Text(
@@ -154,11 +158,55 @@ class GameHUD:
             w["cd_txt"].color = arcade.color.GOLD if cd_ready else arcade.color.LIGHT_GRAY
             w["cd_txt"].draw()
 
+            # Franja compacta de Reliquia Activa + Pasivas justo debajo de la tarjeta
+            ar_id = getattr(p, "active_relic_id", None)
+            passives = getattr(p, "passive_relics", None) or []
+            if ar_id or passives:
+                ry = y - 22
+                rh = 20
+                arcade.draw_lbwh_rectangle_filled(x, ry, self.card_w, rh, (18, 15, 28, 215))
+                arcade.draw_lbwh_rectangle_outline(x, ry, self.card_w, rh, (105, 95, 138, 200), 1.0)
+                if ar_id and ar_id in RELIC_CATALOG:
+                    rcfg = RELIC_CATALOG[ar_id]
+                    rtex = get_relic_texture(ar_id)
+                    arcade.draw_texture_rect(rtex, arcade.LBWH(x + 3, ry + 1, 18, 18))
+                    r_timer = getattr(p, "active_relic_timer", 0.0)
+                    r_cd = max(0.01, getattr(p, "active_relic_cooldown", 4.0))
+                    r_ready = r_timer <= 0.0
+                    key_lbl = controls.get_label("relic_p1" if p.player_id == 1 else "relic_p2")
+                    # Barra de fondo de cooldown
+                    r_ratio = 1.0 if r_ready else max(0.0, 1.0 - r_timer / r_cd)
+                    arcade.draw_lbwh_rectangle_filled(x + 23, ry + 2, 74 * r_ratio, 3, rcfg["color"] if r_ready else arcade.color.DEEP_SKY_BLUE)
+                    w["relic_txt"].text = f"[{key_lbl}] {rcfg['short']}"
+                    w["relic_txt"].color = rcfg["color"] if r_ready else arcade.color.LIGHT_GRAY
+                    w["relic_txt"].y = ry + 7
+                    w["relic_txt"].draw()
+                    if not passives:
+                        w["relic_cd"].text = "LISTO" if r_ready else f"{r_timer:.1f}s"
+                        w["relic_cd"].color = arcade.color.GOLD if r_ready else arcade.color.LIGHT_GRAY
+                        w["relic_cd"].y = ry + 7
+                        w["relic_cd"].draw()
+                else:
+                    w["relic_txt"].text = "Pasivas:"
+                    w["relic_txt"].color = arcade.color.LIGHT_GRAY
+                    w["relic_txt"].y = ry + 6
+                    w["relic_txt"].draw()
+
+                # Mini-íconos de reliquias pasivas a la derecha (hasta 4 visibles)
+                for pidx, pid in enumerate(passives[:4]):
+                    if pid in RELIC_CATALOG:
+                        ptex = get_relic_texture(pid)
+                        px = x + self.card_w - 19 - pidx * 17
+                        arcade.draw_texture_rect(ptex, arcade.LBWH(px, ry + 2, 16, 16))
+
     def _draw_minimap(self, dungeon):
         mx, my, mw, mh = self.map_x, self.map_y, self.map_w, self.map_h
         arcade.draw_lbwh_rectangle_filled(mx, my, mw, mh, (16, 14, 24, 215))
         arcade.draw_lbwh_rectangle_outline(mx, my, mw, mh, (110, 100, 140, 220), 1.5)
-        self.map_title.text = f"MAPA · NV {dungeon.stage}"
+        if getattr(dungeon, "is_labyrinth", False):
+            self.map_title.text = "LABERINTO OLVIDO"
+        else:
+            self.map_title.text = f"MAPA · NV {dungeon.stage}"
         self.map_title.draw()
 
         rooms = dungeon.rooms
@@ -176,20 +224,25 @@ class GameHUD:
                     if adj in rooms:
                         visible_coords.add(adj)
 
-        xs = [c[0] for c in rooms]
-        ys = [c[1] for c in rooms]
+        xs = [c[0] for c in visible_coords]
+        ys = [c[1] for c in visible_coords]
         min_x, max_x = min(xs), max(xs)
         min_y, max_y = min(ys), max(ys)
 
-        cell_w = 24
-        cell_h = 16
-        gap_x = 8
-        gap_y = 6
-        grid_w = (max_x - min_x + 1) * cell_w + (max_x - min_x) * gap_x
-        grid_h = (max_y - min_y + 1) * cell_h + (max_y - min_y) * gap_y
+        span_x = max(1, max_x - min_x + 1)
+        span_y = max(1, max_y - min_y + 1)
+
+        avail_w = mw - 14
+        avail_h = mh - 24
+        gap_x = 5 if span_x <= 5 else 3
+        gap_y = 4 if span_y <= 5 else 2.5
+        cell_w = min(22.0, max(9.0, (avail_w - (span_x - 1) * gap_x) / span_x))
+        cell_h = min(15.0, max(7.0, (avail_h - (span_y - 1) * gap_y) / span_y))
+        grid_w = span_x * cell_w + (span_x - 1) * gap_x
+        grid_h = span_y * cell_h + (span_y - 1) * gap_y
 
         origin_x = mx + (mw - grid_w) / 2
-        origin_y = my + (mh - 16 - grid_h) / 2 + 2
+        origin_y = my + (mh - 18 - grid_h) / 2 + 3
 
         def room_rect(coords):
             cx = origin_x + (coords[0] - min_x) * (cell_w + gap_x)
@@ -218,12 +271,22 @@ class GameHUD:
             rx, ry, rw, rh = room_rect(coords)
             is_current = coords == dungeon.current_coords
 
+            rtype = getattr(r, "room_type", "normal")
             if not r.visited:
                 fill = (46, 44, 58, 200)
                 border = (95, 92, 115, 220)
             elif r.is_boss_room:
-                fill = (130, 32, 42, 235)
+                binfo = get_stage_boss_info(dungeon.stage)
+                dc = binfo["door_color"]
+                da = binfo["door_accent"]
+                fill = (dc[0], dc[1], dc[2], 235)
+                border = da
+            elif rtype == "treasure":
+                fill = (165, 128, 28, 240)
                 border = arcade.color.GOLD
+            elif rtype == "miniboss":
+                fill = (124, 34, 118, 240)
+                border = (255, 165, 235)
             elif r.shopkeeper is not None:
                 fill = (42, 86, 130, 235)
                 border = arcade.color.CYAN
@@ -255,8 +318,13 @@ class GameHUD:
                 arcade.draw_circle_filled(rx + rw / 2, ry + rh / 2, 3.0, arcade.color.WHITE)
 
     def _draw_status_pill(self, dungeon, room, enemy_count: int):
+        rtype = getattr(room, "room_type", "normal")
         if room.is_boss_room:
             status = "JEFE FINAL"
+        elif rtype == "treasure":
+            status = "CÁMARA DEL TESORO"
+        elif rtype == "miniboss":
+            status = "MINI-BOSS (LIMPIA)" if room.cleared else f"MINI-BOSS · Enemigos: {enemy_count}"
         elif room.shopkeeper is not None:
             status = "SALA SEGURA (TIENDA)"
         elif room.trap_configs:
@@ -266,65 +334,432 @@ class GameHUD:
         else:
             status = f"Enemigos: {enemy_count}"
 
-        audio_txt = "OFF" if audio.muted else "ON"
-        self.room_status_text.text = f"Nv{dungeon.stage} {room.coords} · {status} | ESC · M:{audio_txt}"
+        if getattr(dungeon, "is_labyrinth", False):
+            col_n = getattr(dungeon, "souls_collected", 0)
+            tot_n = getattr(dungeon, "total_souls", 4)
+            audio_txt = "OFF" if audio.muted else "ON"
+            self.room_status_text.text = f"OLVIDO · Almas {col_n}/{tot_n} · {status} | ESC · M:{audio_txt}"
+        else:
+            audio_txt = "OFF" if audio.muted else "ON"
+            self.room_status_text.text = f"Nv{dungeon.stage} {room.coords} · {status} | ESC · M:{audio_txt}"
 
-        pill_w = min(285, max(220, len(self.room_status_text.text) * 5.6))
+        pill_w = min(325, max(220, len(self.room_status_text.text) * 5.6))
         arcade.draw_lbwh_rectangle_filled(SCREEN_WIDTH - pill_w - 6, 7, pill_w, 21, (16, 14, 24, 195))
         self.room_status_text.draw()
 
 
 class StageWelcomeOverlay:
-    """Cartel temático de bienvenida a cada nivel de la Tumba de Tabula."""
+    """Cartel temático de presentación al iniciar cada Stage; espera a que el jugador pulse E para continuar."""
 
     def __init__(self):
-        self.timer = 0.0
-        self.duration = 4.2
-        self.title_label = arcade.Text(
-            "",
+        self.is_active = False
+        self.elapsed = 0.0
+        self.auto_dismiss_after: float | None = None
+        self.accent_color = (240, 196, 68)
+        self.bg_tint = (22, 16, 36)
+
+        self.kicker_label = arcade.Text(
+            "PRESENTACIÓN DEL STAGE",
             SCREEN_WIDTH / 2,
-            SCREEN_HEIGHT * 0.64,
-            arcade.color.GOLD,
-            17,
+            0,
+            arcade.color.LIGHT_GRAY,
+            9,
             anchor_x="center",
             bold=True,
         )
-        self.phrase_label = arcade.Text(
+        self.title_label = arcade.Text(
             "",
             SCREEN_WIDTH / 2,
-            SCREEN_HEIGHT * 0.58,
+            0,
+            arcade.color.GOLD,
+            15,
+            anchor_x="center",
+            bold=True,
+        )
+        self.astro_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            0,
             arcade.color.WHITE,
             11,
+            width=760,
+            multiline=True,
+            align="center",
             anchor_x="center",
+            anchor_y="top",
+        )
+        self.philosophy_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            0,
+            arcade.color.LIGHT_GRAY,
+            10,
+            anchor_x="center",
+            italic=True,
+        )
+        self.continue_label = arcade.Text(
+            "Presiona [E] para comenzar",
+            SCREEN_WIDTH / 2,
+            0,
+            arcade.color.GOLD,
+            11,
+            anchor_x="center",
+            bold=True,
         )
 
-    def show(self, stage: int, duration: float = 4.2):
-        title, phrase = get_stage_intro(stage)
+    def show(self, stage: int, auto_dismiss_after: float | None = None):
+        info = get_stage_boss_info(stage)
+        title, astro_line = get_stage_intro(stage)
         self.title_label.text = title
-        self.phrase_label.text = phrase
-        self.duration = duration
-        self.timer = duration
+        self.astro_label.text = astro_line
+        self.philosophy_label.text = f"• Prueba filosófica: {info['philosophy']}"
+        self.accent_color = tuple(info["door_accent"])
+        dc = info["door_color"]
+        self.bg_tint = (max(14, dc[0] // 4), max(12, dc[1] // 4), max(20, dc[2] // 4))
+        self.is_active = True
+        self.elapsed = 0.0
+        self.auto_dismiss_after = auto_dismiss_after
+
+    def dismiss(self):
+        self.is_active = False
 
     def update(self, delta_time: float):
-        if self.timer > 0:
-            self.timer = max(0.0, self.timer - delta_time)
+        if not self.is_active:
+            return
+        self.elapsed += delta_time
+        if self.auto_dismiss_after is not None and self.elapsed >= self.auto_dismiss_after:
+            self.is_active = False
 
     def draw(self):
-        if self.timer <= 0:
+        if not self.is_active:
             return
-        alpha_ratio = min(1.0, self.timer / 0.9)
-        bg_alpha = int(205 * alpha_ratio)
-        txt_alpha = int(255 * alpha_ratio)
+        ar, ag, ab = self.accent_color
+        br, bg, bb = self.bg_tint
+
+        # Fondo sutilmente atenuado para facilitar lectura sin prisa
+        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (8, 6, 14, 145))
+
+        box_w = 824
+        box_h = 178
+        left = SCREEN_WIDTH / 2 - box_w / 2
+        bottom = SCREEN_HEIGHT / 2 - box_h / 2 + 12
+
+        arcade.draw_lbwh_rectangle_filled(left, bottom, box_w, box_h, (br, bg, bb, 242))
+        arcade.draw_lbwh_rectangle_outline(left, bottom, box_w, box_h, (ar, ag, ab, 255), 2.5)
+        arcade.draw_lbwh_rectangle_outline(left + 5, bottom + 5, box_w - 10, box_h - 10, (ar, ag, ab, 95), 1)
+
+        arcade.draw_line(
+            left + 28,
+            bottom + box_h - 58,
+            left + box_w - 28,
+            bottom + box_h - 58,
+            (ar, ag, ab, 150),
+            1.2,
+        )
+        arcade.draw_line(
+            left + 28,
+            bottom + 38,
+            left + box_w - 28,
+            bottom + 38,
+            (ar, ag, ab, 110),
+            1.0,
+        )
+
+        self.kicker_label.y = bottom + box_h - 22
+        self.title_label.y = bottom + box_h - 46
+        self.astro_label.y = bottom + box_h - 70
+        self.philosophy_label.y = bottom + 50
+        self.continue_label.y = bottom + 14
+
+        self.title_label.color = (ar, ag, ab, 255)
+        self.astro_label.color = (242, 240, 252, 255)
+        self.philosophy_label.color = (205, 212, 232, 255)
+
+        # Pulso suave en el aviso de "Presiona [E] para comenzar"
+        pulse = int(175 + 80 * abs(((self.elapsed * 1.4) % 2.0) - 1.0))
+        self.continue_label.color = (ar, ag, ab, pulse)
+
+        self.kicker_label.draw()
+        self.title_label.draw()
+        self.astro_label.draw()
+        self.philosophy_label.draw()
+        self.continue_label.draw()
+
+
+class LorePlaqueOverlay:
+    """Modal interactivo que muestra la historia del jefe y su prueba filosófica antes de entrar."""
+
+    def __init__(self):
+        self.is_open = False
+        self.stage = 1
+        self.accent_color = (240, 196, 68)
+        self.bg_tint = (20, 16, 32)
 
         box_w = 740
-        box_h = 74
-        left = SCREEN_WIDTH / 2 - box_w / 2
-        bottom = SCREEN_HEIGHT * 0.55
+        box_h = 372
+        self.left = (SCREEN_WIDTH - box_w) / 2
+        self.bottom = (SCREEN_HEIGHT - box_h) / 2
+        self.box_w = box_w
+        self.box_h = box_h
 
-        arcade.draw_lbwh_rectangle_filled(left, bottom, box_w, box_h, (18, 14, 28, bg_alpha))
-        arcade.draw_lbwh_rectangle_outline(left, bottom, box_w, box_h, (240, 196, 68, txt_alpha), 2)
+        self.kicker_label = arcade.Text(
+            "PLACA DEL GUARDIÁN",
+            SCREEN_WIDTH / 2,
+            self.bottom + box_h - 28,
+            arcade.color.LIGHT_GRAY,
+            9,
+            anchor_x="center",
+            bold=True,
+        )
+        self.title_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            self.bottom + box_h - 52,
+            arcade.color.GOLD,
+            15,
+            anchor_x="center",
+            bold=True,
+        )
+        self.astro_label = arcade.Text(
+            "",
+            self.left + 28,
+            self.bottom + box_h - 68,
+            arcade.color.CYAN,
+            10,
+            width=box_w - 56,
+            multiline=True,
+            anchor_y="top",
+            bold=True,
+        )
+        self.history_header = arcade.Text(
+            "• Historia del nombre:",
+            self.left + 28,
+            self.bottom + box_h - 118,
+            arcade.color.GOLD,
+            11,
+            anchor_y="top",
+            bold=True,
+        )
+        self.history_body = arcade.Text(
+            "",
+            self.left + 36,
+            self.bottom + box_h - 140,
+            arcade.color.WHITE,
+            10,
+            width=box_w - 72,
+            multiline=True,
+            anchor_y="top",
+        )
+        self.trial_header = arcade.Text(
+            "• La prueba filosófica:",
+            self.left + 28,
+            self.bottom + 148,
+            arcade.color.GOLD,
+            11,
+            anchor_y="top",
+            bold=True,
+        )
+        self.trial_body = arcade.Text(
+            "",
+            self.left + 36,
+            self.bottom + 126,
+            arcade.color.WHITE,
+            10,
+            width=box_w - 72,
+            multiline=True,
+            anchor_y="top",
+        )
+        self.hint_label = arcade.Text(
+            "[E / ESC / Click] Cerrar placa y continuar",
+            SCREEN_WIDTH / 2,
+            self.bottom + 18,
+            arcade.color.LIGHT_GRAY,
+            10,
+            anchor_x="center",
+            bold=True,
+        )
 
-        self.title_label.color = (255, 215, 0, txt_alpha)
-        self.phrase_label.color = (240, 236, 250, txt_alpha)
+    def open_for_stage(self, stage: int):
+        info = get_stage_boss_info(stage)
+        self.stage = stage
+        self.is_open = True
+        self.accent_color = tuple(info["door_accent"])
+        dc = info["door_color"]
+        self.bg_tint = (max(16, dc[0] // 4), max(14, dc[1] // 4), max(24, dc[2] // 4))
+
+        self.title_label.text = f"Stage {info['stage']} ({info['stage_name']}) — {info['boss_title']}"
+        self.title_label.color = self.accent_color
+        self.astro_label.text = f"• Astro: {info['astro']}"
+        self.history_header.color = self.accent_color
+        self.history_body.text = info["history"]
+        self.trial_header.text = f"• La prueba filosófica ({info['philosophy']}):"
+        self.trial_header.color = self.accent_color
+        self.trial_body.text = info["trial"]
+
+    def close(self):
+        self.is_open = False
+
+    def draw(self):
+        if not self.is_open:
+            return
+        # Oscurecer el fondo ligeramente
+        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (8, 6, 14, 165))
+
+        ar, ag, ab = self.accent_color
+        br, bg, bb = self.bg_tint
+        arcade.draw_lbwh_rectangle_filled(self.left, self.bottom, self.box_w, self.box_h, (br, bg, bb, 245))
+        arcade.draw_lbwh_rectangle_outline(self.left, self.bottom, self.box_w, self.box_h, (ar, ag, ab, 255), 3)
+        arcade.draw_lbwh_rectangle_outline(
+            self.left + 6,
+            self.bottom + 6,
+            self.box_w - 12,
+            self.box_h - 12,
+            (ar, ag, ab, 115),
+            1,
+        )
+
+        # Separador superior
+        arcade.draw_line(
+            self.left + 24,
+            self.bottom + self.box_h - 104,
+            self.left + self.box_w - 24,
+            self.bottom + self.box_h - 104,
+            (ar, ag, ab, 160),
+            1.5,
+        )
+        # Separador inferior
+        arcade.draw_line(
+            self.left + 24,
+            self.bottom + 42,
+            self.left + self.box_w - 24,
+            self.bottom + 42,
+            (ar, ag, ab, 120),
+            1.2,
+        )
+
+        self.kicker_label.draw()
         self.title_label.draw()
-        self.phrase_label.draw()
+        self.astro_label.draw()
+        self.history_header.draw()
+        self.history_body.draw()
+        self.trial_header.draw()
+        self.trial_body.draw()
+        self.hint_label.draw()
+
+
+class MnemosielDialogueOverlay:
+    """Diálogo interactivo multi-página donde Mnemosiel narra su historia, su lealtad y la misión de las Almas."""
+
+    def __init__(self):
+        self.is_open = False
+        self.pages: list[tuple[str, str]] = []
+        self.page_idx = 0
+        self.on_complete_action: str | None = None  # "activate_quest" | "unlock_orbs" | None
+
+        box_w = 760
+        box_h = 330
+        self.left = (SCREEN_WIDTH - box_w) / 2
+        self.bottom = (SCREEN_HEIGHT - box_h) / 2
+        self.box_w = box_w
+        self.box_h = box_h
+
+        self.kicker_label = arcade.Text(
+            "ASTRO: LUZ FÓSIL  ·  FILOSOFÍA: ANÁMNESIS (PLATÓN)",
+            SCREEN_WIDTH / 2,
+            self.bottom + box_h - 26,
+            (150, 220, 255),
+            9,
+            anchor_x="center",
+            bold=True,
+        )
+        self.title_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            self.bottom + box_h - 52,
+            arcade.color.GOLD,
+            15,
+            anchor_x="center",
+            bold=True,
+        )
+        self.body_label = arcade.Text(
+            "",
+            self.left + 36,
+            self.bottom + box_h - 86,
+            arcade.color.WHITE,
+            11,
+            width=box_w - 72,
+            multiline=True,
+            anchor_y="top",
+        )
+        self.hint_label = arcade.Text(
+            "",
+            SCREEN_WIDTH / 2,
+            self.bottom + 20,
+            arcade.color.GOLD,
+            10,
+            anchor_x="center",
+            bold=True,
+        )
+
+    def open_pages(self, pages: list[tuple[str, str]], on_complete_action: str | None = None):
+        if not pages:
+            return
+        self.pages = list(pages)
+        self.page_idx = 0
+        self.on_complete_action = on_complete_action
+        self.is_open = True
+        self._sync_labels()
+
+    def _sync_labels(self):
+        title, body = self.pages[self.page_idx]
+        self.title_label.text = title
+        self.body_label.text = body
+        back_hint = "[A / ← / Click Der] Anterior   ·   " if self.page_idx > 0 else ""
+        if self.page_idx < len(self.pages) - 1:
+            self.hint_label.text = f"{back_hint}[E / D / → / ENTER] Siguiente ({self.page_idx + 1}/{len(self.pages)})   ·   [ESC] Cerrar"
+        else:
+            self.hint_label.text = f"{back_hint}[E / ENTER / Click] Aceptar y cerrar"
+
+    def prev_page(self):
+        """Regresa a la página anterior del diálogo si no estamos en la primera."""
+        if not self.is_open or self.page_idx <= 0:
+            return
+        self.page_idx -= 1
+        self._sync_labels()
+
+    def advance(self) -> str | None:
+        """Avanza una página; si era la última, cierra y devuelve on_complete_action."""
+        if not self.is_open:
+            return None
+        if self.page_idx < len(self.pages) - 1:
+            self.page_idx += 1
+            self._sync_labels()
+            return None
+        action = self.on_complete_action
+        self.is_open = False
+        self.on_complete_action = None
+        return action
+
+    def close_immediate(self) -> str | None:
+        """Cierra de inmediato (ESC) ejecutando igual la acción si corresponde para no bloquear progreso."""
+        if not self.is_open:
+            return None
+        action = self.on_complete_action
+        self.is_open = False
+        self.on_complete_action = None
+        return action
+
+    def draw(self):
+        if not self.is_open:
+            return
+        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (8, 8, 18, 175))
+        arcade.draw_lbwh_rectangle_filled(self.left, self.bottom, self.box_w, self.box_h, (18, 22, 38, 246))
+        arcade.draw_lbwh_rectangle_outline(self.left, self.bottom, self.box_w, self.box_h, (145, 215, 255, 255), 3)
+        arcade.draw_lbwh_rectangle_outline(self.left + 6, self.bottom + 6, self.box_w - 12, self.box_h - 12, (245, 210, 105, 130), 1.2)
+        arcade.draw_line(self.left + 28, self.bottom + self.box_h - 72, self.left + self.box_w - 28, self.bottom + self.box_h - 72, (145, 215, 255, 160), 1.4)
+        arcade.draw_line(self.left + 28, self.bottom + 44, self.left + self.box_w - 28, self.bottom + 44, (245, 210, 105, 120), 1.2)
+
+        self.kicker_label.draw()
+        self.title_label.draw()
+        self.body_label.draw()
+        self.hint_label.draw()

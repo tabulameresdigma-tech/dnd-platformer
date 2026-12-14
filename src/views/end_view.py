@@ -12,17 +12,28 @@ class EndGameView(arcade.View):
         self.controllers = controllers
         self.server = server
 
-        title = "¡VICTORIA! MAZMORRA LIMPIA" if victory else "DERROTA - EL EQUIPO HA CAÍDO"
+        title = "¡VICTORIA FINAL! LA TUMBA DE TABULA CONQUISTADA" if victory else "DERROTA — EL EQUIPO HA CAÍDO"
         color = arcade.color.GOLD if victory else arcade.color.RED_ORANGE
 
         self.title_text = arcade.Text(
             title,
             SCREEN_WIDTH / 2,
-            SCREEN_HEIGHT - 105,
+            SCREEN_HEIGHT - 95,
             color,
-            28,
+            24 if victory else 28,
             anchor_x="center",
             bold=True,
+        )
+        self.subtitle_text = arcade.Text(
+            "Superaste las 7 pruebas cósmico-filosóficas y escribiste tu historia sobre la Singularidad Blanca."
+            if victory
+            else "Las sombras de la Tumba de Tabula prevalecieron esta vez... vuelve a intentarlo.",
+            SCREEN_WIDTH / 2,
+            SCREEN_HEIGHT - 134,
+            arcade.color.WHITE if victory else arcade.color.LIGHT_GRAY,
+            12,
+            anchor_x="center",
+            italic=True,
         )
 
         stage = stats.get("stage", 1)
@@ -81,6 +92,7 @@ class EndGameView(arcade.View):
     def on_draw(self):
         self.clear()
         self.title_text.draw()
+        self.subtitle_text.draw()
         self.rooms_text.draw()
         self.enemies_text.draw()
         self.chests_text.draw()

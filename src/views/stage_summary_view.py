@@ -1,6 +1,6 @@
 import arcade
 from src.audio import audio
-from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_intro
+from src.config import SCREEN_WIDTH, SCREEN_HEIGHT, get_stage_intro, get_stage_boss_info
 
 
 class StageSummaryView(arcade.View):
@@ -14,23 +14,24 @@ class StageSummaryView(arcade.View):
         self.next_stage = self.stage + 1
         self.pad_cooldown = 0.35
 
+        cur_info = get_stage_boss_info(self.stage)
         next_title, _ = get_stage_intro(self.next_stage)
 
         self.title_text = arcade.Text(
-            f"¡NIVEL {self.stage} COMPLETADO!",
+            f"¡STAGE {self.stage} COMPLETADO!",
             SCREEN_WIDTH / 2,
             SCREEN_HEIGHT - 78,
-            arcade.color.GOLD,
+            tuple(cur_info["door_accent"]),
             26,
             anchor_x="center",
             bold=True,
         )
         self.subtitle_text = arcade.Text(
-            "La Puerta Grande se cierra detrás del equipo... el descenso continúa en la Tumba de Tabula.",
+            f"Prueba superada: {cur_info['boss_title']}  ·  {cur_info['philosophy']}",
             SCREEN_WIDTH / 2,
             SCREEN_HEIGHT - 114,
             arcade.color.LIGHT_GRAY,
-            12,
+            11,
             anchor_x="center",
         )
 
